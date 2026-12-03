@@ -1,0 +1,52 @@
+package com.learning.cloud.controller;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** 后端权限码控制菜单返回；菜单 VO 保持 Vben 所需的动态路由 Map 结构。 */
+@RestController
+@RequestMapping("/api")
+public class MenuController {
+  @GetMapping({"/menu/all", "/menus"})
+  public List<Map<String, Object>> menus(Authentication authentication) {
+    Set<String> permissions = authentication.getAuthorities().stream()
+        .map(org.springframework.security.core.GrantedAuthority::getAuthority).collect(Collectors.toSet());
+    List<Map<String, Object>> lessons = List.of(
+        lesson("LearningOverview", "overview", "课程总览", "/learning/index", "lucide:book-open"),
+        lesson("LearningRbac", "rbac", "RBAC 权限控制", "/learning/module", "lucide:key-round"),
+        lesson("LearningAuth", "auth", "认证与授权", "/learning/module", "lucide:shield-check"),
+        lesson("LearningNacos", "nacos", "Nacos 注册与配置", "/learning/module", "lucide:network"),
+        lesson("LearningGateway", "gateway", "Gateway 网关", "/learning/module", "lucide:route"),
+        lesson("LearningOpenFeign", "openfeign", "OpenFeign 服务调用", "/learning/module", "lucide:waypoints"),
+        lesson("LearningMysql", "mysql", "MySQL 与分页 CRUD", "/learning/module", "lucide:database"),
+        lesson("LearningRedis", "redis", "Redis 缓存与高可用", "/learning/module", "lucide:layers"),
+        lesson("LearningMq", "mq", "消息队列", "/learning/module", "lucide:mail"),
+        lesson("LearningLogging", "logging", "日志与链路追踪", "/learning/module", "lucide:scroll-text"),
+        lesson("LearningDeploy", "deploy", "Nginx、Docker 与 Kubernetes", "/learning/module", "lucide:container"));
+    Map<String, Object> learning = Map.of("name", "LearningRoute", "path", "/learning", "children", lessons,
+        "meta", Map.of("title", "后端学习路线", "icon", "lucide:book-open", "order", 1));
+
+    java.util.ArrayList<Map<String, Object>> examples = new java.util.ArrayList<>();
+    if (permissions.contains("user:list")) examples.add(Map.of("name", "Users", "path", "users",
+        "component", "/users/index", "meta", Map.of("title", "用户与个人资料", "icon", "lucide:users")));
+    if (permissions.contains("form:read")) examples.add(Map.of("name", "DemoForms", "path", "forms",
+        "component", "/forms/index", "meta", Map.of("title", "分页 CRUD", "icon", "lucide:table")));
+    if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacAdmin", "path", "rbac",
+        "component", "/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
+    if (examples.isEmpty()) return List.of(learning);
+    Map<String, Object> exampleMenu = Map.of("name", "Examples", "path", "/examples", "children", examples,
+        "meta", Map.of("title", "功能示例", "icon", "lucide:layers", "order", 2));
+    return List.of(learning, exampleMenu);
+  }
+
+  private Map<String, Object> lesson(String name, String path, String title, String component, String icon) {
+    return Map.of("name", name, "path", path, "component", component,
+        "meta", Map.of("title", title, "icon", icon));
+  }
+}

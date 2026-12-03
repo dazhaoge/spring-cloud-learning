@@ -1,0 +1,109 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: spring-learning-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-learning_root}
+      MYSQL_DATABASE: learning_platform
+      MYSQL_USER: learning
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./backend/account-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  nacos:
+    image: nacos/nacos-server:v3.2.2
+    container_name: spring-learning-nacos
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "false"
+      NACOS_AUTH_TOKEN: bGVhcm5pbmctb25seS1uYWNvcy1hdXRoLXRva2VuLXNlY3JldC0zMnBs
+      NACOS_AUTH_IDENTITY_KEY: learning-client
+      NACOS_AUTH_IDENTITY_VALUE: local-only
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+    ports:
+      - "8848:8848"
+      - "9848:9848"
+      - "8080:8080"
+    restart: unless-stopped
+  account-service:
+    build:
+      context: ./backend
+      dockerfile: account-service/Dockerfile
+    environment:
+      SERVER_PORT: 8082
+      NACOS_ADDR: nacos:8848
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: learning
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      APP_UPLOAD_DIR: /app/uploads
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
+      APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nacos:
+        condition: service_started
+    volumes:
+      - avatar_data:/app/uploads
+    restart: unless-stopped
+  form-service:
+    build:
+      context: ./backend
+      dockerfile: form-service/Dockerfile
+    environment:
+      SERVER_PORT: 8083
+      NACOS_ADDR: nacos:8848
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: learning
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
+      APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nacos:
+        condition: service_started
+      account-service:
+        condition: service_started
+    restart: unless-stopped
+  gateway-service:
+    build:
+      context: ./backend
+      dockerfile: gateway-service/Dockerfile
+    container_name: spring-learning-gateway
+    environment:
+      SERVER_PORT: 8081
+      NACOS_ADDR: nacos:8848
+    ports:
+      - "8081:8081"
+    depends_on:
+      nacos:
+        condition: service_started
+      account-service:
+        condition: service_started
+      form-service:
+        condition: service_started
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    container_name: spring-learning-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+volumes:
+  mysql_data:
+  redis_data:
+  avatar_data:
