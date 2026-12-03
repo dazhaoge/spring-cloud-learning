@@ -3,9 +3,8 @@
 *.class
 
 # Local environment files and credentials
-.env
-.env.*
-!.env.example
+.env.local
+.env.*.local
 
 # Runtime uploads and logs
 **/uploads/
