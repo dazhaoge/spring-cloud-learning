@@ -1,6 +1,0 @@
-com\learning\cloud\AccountRbacClient.class
-com\learning\cloud\FormResponseAdvice.class
-com\learning\cloud\FormController.class
-com\learning\cloud\FormSecurityConfig.class
-com\learning\cloud\FormServiceApplication.class
-com\learning\cloud\FormJwtAuthFilter.class

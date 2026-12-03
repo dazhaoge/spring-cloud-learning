@@ -1,0 +1,19 @@
+# Java / Maven build output
+**/target/
+*.class
+
+# Local environment files and credentials
+.env
+.env.*
+!.env.example
+
+# Runtime uploads and logs
+**/uploads/
+**/logs/
+*.log
+
+# IDE / OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
