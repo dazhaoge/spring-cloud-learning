@@ -28,34 +28,34 @@ export const backendLessons: Record<string, BackendLesson> = {
     frontendTitle: 'Vue 页面：按权限控制操作按钮',
     frontendCode: `// script setup\nimport { computed } from 'vue';\nimport { useAccess } from '@vben/access';\nconst { hasAccessByCodes } = useAccess();\nconst canDelete = computed(() =>\n  hasAccessByCodes(['form:delete'])\n);\n\n// template：也可以使用 Vben 权限指令\n<button v-access:code="'form:delete'"\n  @click="removeRow(row.id)">删除</button>\n\n// 前端只负责展示；无权请求仍会由后端返回 403。`,
     showRbacFlow: true,
-    notes: ['权限码使用稳定的资源:动作格式；用户列表可用 user:list，表单可用 form:read/create/update/delete。', '当前项目管理员账号 admin 可管理 RBAC；vben 和 jack 是普通用户，只能读表单并维护自己的资料。', '账号服务实现位于 backend/account-service/src/main/java/com/learning/cloud/JwtAuthFilter.java、SecurityConfig.java、RbacService.java、RbacAdminController.java；表单服务从账号服务实时加载权限。', '教学工程保留本地演示密码；真实业务应将 BCrypt 密码哈希存入用户表，并使用密钥管理服务保管 JWT 密钥。'],
+    notes: ['权限码使用稳定的资源:动作格式；表单权限为 form:read/create/update/delete。', 'admin 可管理 RBAC；vben 和 jack 是普通用户，只能读表单并维护自己的资料。', '真实源码位于 account-service/security、controller/RbacAdminController.java、service/impl/RbacServiceImpl.java；表单服务通过 Feign 从账号服务实时读取权限。', '演示密码仅用于本机；真实业务应存 BCrypt 哈希，并通过密钥管理服务保管 JWT 密钥。'],
   },
   auth: {
-    title: '认证与授权',
-    summary: '在 Spring Security 中配置资源服务器，让 Gateway 或业务服务验证访问令牌，并用角色控制接口权限。',
-    steps: ['认证确认调用者身份，授权决定调用者可以访问什么。', 'JWT 适合服务本地验签；OAuth2 适合统一认证中心签发令牌、多个服务共同验证。', '生产环境使用短期 access token、密钥轮换、HTTPS 和最小权限。'],
-    configTitle: 'application.yml：启用 JWT 资源服务器',
-    config: `spring:\n  security:\n    oauth2:\n      resourceserver:\n        jwt:\n          issuer-uri: http://auth-service:9000`,
-    codeTitle: 'SecurityConfig.java：保护后端接口',
-    code: `@Configuration\n@EnableWebSecurity\nclass SecurityConfig {\n  @Bean\n  SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {\n    return http\n      .csrf(csrf -> csrf.disable())\n      .authorizeHttpRequests(auth -> auth\n        .requestMatchers("/actuator/health").permitAll()\n        .requestMatchers("/api/admin/**").hasRole("ADMIN")\n        .anyRequest().authenticated())\n      .oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()))\n      .build();\n  }\n}`,
-    notes: ['本项目当前的 JWT/OAuth2 登录是教学模拟端点；接入真实授权服务器时，应使用 Spring Security OAuth2 Resource Server。'],
+    title: 'JWT 登录与模拟 OAuth2',
+    summary: '账号服务签发教学 JWT，过滤器在请求时验签；OAuth2 页面演示授权码步骤，但未连接真实身份提供商。',
+    steps: ['先看 AuthController.login 如何签发 Token，再看 JwtAuthFilter 如何解析 Bearer Token。', '过滤器将用户名和 RBAC 权限放入 SecurityContext，SecurityConfig 要求 /api/** 登录。', 'Controller 上的 @PreAuthorize 进一步决定用户能否操作某项资源。'],
+    configTitle: '本机 application.yml 中的演示密钥',
+    config: `app:\n  jwt:\n    secret: \${APP_JWT_SECRET:local-learning-only-change-this-secret}\n\n# 本机通过环境变量覆盖；真实环境不要提交密钥`,
+    codeTitle: '真实调用顺序：登录签发、过滤器验签',
+    code: `// AuthController.login：验证演示账号后签发\nreturn new AuthTokenVo(jwtService.issue(body.username()),\n    "Bearer", 3600, "jwt");\n\n// JwtAuthFilter：解析后续请求的 Authorization 头\nString header = request.getHeader("Authorization");\nif (header != null && header.startsWith("Bearer ")) {\n  String username = jwtService.subject(header.substring(7));\n  // 加载 RBAC 权限并写入 SecurityContext\n}`,
+    notes: ['OAuth2 授权入口是本地 mock-consent，不是生产 OAuth2 服务。真实项目还需授权服务器、客户端注册、state/PKCE 与令牌轮换。'],
   },
   nacos: {
     title: 'Nacos 注册发现与配置中心',
     summary: '服务启动时注册实例，客户端按服务名发现地址；公共配置放入 Nacos，并在启动阶段导入。',
-    steps: ['先运行 docker compose up -d nacos；宿主机打开 http://localhost:8080，容器内服务互访使用 nacos:8848。', '在控制台进入“配置管理 → 配置列表 → 新建配置”，Data ID 填 common-dev.yaml，Group 使用 DEFAULT_GROUP，配置格式选 YAML。', '本地配置至少保留 Nacos 地址和导入配置所需的标识；密码通过环境变量注入。'],
+    steps: ['先运行 docker compose up -d nacos；宿主机打开 http://localhost:8080，容器内服务互访使用 nacos:8848。', '控制台新建配置时，Data ID 使用实际服务名，例如 form-service.yaml；Group 为 DEFAULT_GROUP，格式选 YAML。', '本地 application.yml 要保留 Nacos 地址与 spring.config.import；敏感信息由环境变量提供。'],
     configTitle: 'application.yml：注册服务并导入远程配置',
     config: `spring:\n  application:\n    name: account-service\n  cloud:\n    nacos:\n      discovery:\n        server-addr: \${NACOS_ADDR:localhost:8848}\n      config:\n        server-addr: \${NACOS_ADDR:localhost:8848}\n        file-extension: yaml\n\nspring.config.import: optional:nacos:account-service.yaml`,
     codeTitle: 'UserController.java：提供可被其他服务发现的接口',
     code: `@RestController\n@RequestMapping("/users")\nclass UserController {\n  @GetMapping("/{id}")\n  UserView getById(@PathVariable long id) {\n    return userService.getById(id);\n  }\n}`,
-    notes: ['Nacos 地址必须先在本地 application.yml 或环境变量提供；远程配置不能负责定位它自己。容器内使用 nacos:8848，从宿主机运行服务时用 localhost:8848。', '配置变更是否实时刷新取决于配置方式和客户端监听能力，密钥等敏感信息不要提交到 Git。'],
+    notes: ['Nacos 地址必须先在本地 application.yml 或环境变量提供；远程配置不能负责定位它自己。容器内使用 nacos:8848，从 IDEA 运行时用 localhost:8848。', 'Data ID 要与 spring.config.import 名称相同；optional 表示远程配置不存在时继续使用本地配置。'],
   },
   gateway: {
     title: 'Spring Cloud Gateway 网关',
     summary: 'Gateway 作为统一 HTTP 入口，根据路径把流量转发到注册中心中的服务，并集中处理跨服务的过滤逻辑。',
     steps: ['网关模块使用 spring-cloud-starter-gateway 与 Nacos Discovery 依赖。', '路由通过 lb://服务名 使用 Nacos 注册发现；本地容器网络也要能访问注册中心。', '认证、请求 ID、限流等放在 GlobalFilter；业务校验仍应由后端服务负责。'],
     configTitle: 'application.yml：按服务名配置路由',
-    config: `server:\n  port: 8081\nspring:\n  cloud:\n    gateway:\n      server:\n        webflux:\n          routes:\n            - id: account-service\n              uri: lb://account-service\n              predicates:\n                - Path=/api/auth/**,/api/user/**,/api/users/**,/api/menu/**,/api/menus/**,/api/admin/rbac/**,/uploads/**\n            - id: form-service\n              uri: lb://form-service\n              predicates:\n                - Path=/api/forms/**`,
+    config: `server:\n  port: 8081\nspring:\n  cloud:\n    gateway:\n      server:\n        webflux:\n          routes:\n            - id: account-service\n              uri: lb://account-service\n              predicates:\n                - Path=/api/auth/**,/api/user/**,/api/users/**,/api/menu/**,/api/menus/**,/api/admin/rbac/**,/uploads/**\n            - id: form-service\n              uri: lb://form-service\n              predicates:\n                - Path=/api/forms/**,/api/seckill/**`,
     codeTitle: 'TraceIdFilter.java：给请求补充追踪 ID',
     code: `@Component\nclass TraceIdFilter implements GlobalFilter, Ordered {\n  @Override\n  public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {\n    String traceId = UUID.randomUUID().toString();\n    ServerWebExchange forwarded = exchange.mutate()\n      .request(exchange.getRequest().mutate()\n        .header("X-Trace-Id", traceId).build()).build();\n    return chain.filter(forwarded);\n  }\n  @Override public int getOrder() { return -1; }\n}`,
     notes: ['Gateway 基于 WebFlux，避免在过滤器中使用阻塞式 JDBC。', 'Cookie、Authorization 等敏感头需要明确转发策略，不要把所有请求头无差别记录到日志。'],
@@ -72,13 +72,13 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   mysql: {
     title: 'MySQL 与分页 CRUD 接口',
-    summary: '通过 Controller、Service、Repository 分层提供接口；参数化 SQL 防止注入，分页参数必须限制范围。',
+    summary: '本项目按 Controller、DTO、Service、Mapper、Entity、VO 分层；MyBatis-Plus Mapper 负责数据库 CRUD 和分页。',
     steps: ['请求对象与数据库实体分开，校验输入后再进入业务层。', '分页查询同时返回 items 和 total；排序字段使用白名单，不能直接拼接用户传来的列名。', '事务放在 Service 的业务边界，异常统一转换为 API 响应。'],
     configTitle: 'application.yml：通过环境变量连接数据库',
     config: `spring:\n  datasource:\n    url: \${DB_URL:jdbc:mysql://localhost:3306/learning_platform}\n    username: \${DB_USERNAME:learning}\n    password: \${DB_PASSWORD:learning_pass}\n    hikari:\n      maximum-pool-size: 10`,
-    codeTitle: 'Spring MVC 分页接口示例',
-    code: `@RestController\n@RequestMapping("/api/products")\nclass ProductController {\n  private final ProductService service;\n\n  @GetMapping\n  PageResult<ProductView> list(\n      @RequestParam(defaultValue = "1") int page,\n      @RequestParam(defaultValue = "20") int size) {\n    int safePage = Math.max(1, page);\n    int safeSize = Math.min(100, Math.max(1, size));\n    return service.findPage(safePage, safeSize);\n  }\n}`,
-    notes: ['本仓库的 /api/forms CRUD 是可运行实现；课程代码展示推荐的分层结构。', '数据库迁移在团队项目中使用 Flyway 或 Liquibase 管理，不依赖应用启动时随意改表。'],
+    codeTitle: 'MyBatis-Plus 实际分页代码',
+    code: `Page<DemoForm> result = mapper.selectPage(\n  new Page<>(pageNumber, pageSize),\n  Wrappers.<DemoForm>lambdaQuery()\n    .like(!keyword.isBlank(), DemoForm::getName, keyword)\n    .orderByDesc(DemoForm::getId));\n\nList<FormItemVo> items = result.getRecords().stream()\n  .map(FormItemVo::from).toList();\nreturn new PageVo<>(items, result.getTotal(),\n  pageNumber, pageSize);`,
+    notes: ['本仓库 /api/forms 是可运行实现，代码展示真实 Mapper/Page/VO 用法，不使用 Repository 或 JdbcTemplate。', 'schema.sql 负责建表和演示数据初始化；团队项目可进一步使用 Flyway/Liquibase 管理版本迁移。'],
   },
   redis: {
     title: 'Redis 缓存与高可用',
@@ -88,7 +88,17 @@ export const backendLessons: Record<string, BackendLesson> = {
     config: `spring:\n  data:\n    redis:\n      host: \${REDIS_HOST:localhost}\n      port: \${REDIS_PORT:6379}\n      password: \${REDIS_PASSWORD:}\n      timeout: 2s\n\n# redis.conf 常见持久化配置\nappendonly yes\nappendfsync everysec`,
     codeTitle: 'StringRedisTemplate 缓存示例',
     code: `@Service\nclass ProductCache {\n  private final StringRedisTemplate redis;\n  ProductCache(StringRedisTemplate redis) { this.redis = redis; }\n\n  void cacheName(long id, String name) {\n    redis.opsForValue().set("product:" + id, name, Duration.ofMinutes(10));\n  }\n\n  String findName(long id) {\n    return redis.opsForValue().get("product:" + id);\n  }\n}`,
-    notes: ['本地 Compose 已为 Redis 开启 AOF；Sentinel/主从用于后续高可用章节，应按至少三个 Sentinel 节点部署。'],
+    notes: ['Compose 启动 redis、一个 replica 和三个 Sentinel；form-service 在 Compose profile 下用 Sentinel 自动发现主节点。', '本机 IDEA 默认仍连 localhost:6379；主从复制是异步的，故障切换期间需考虑少量已确认写入丢失的风险。', '本地验证可执行 docker exec spring-learning-redis-sentinel-1 redis-cli -p 26379 SENTINEL get-master-addr-by-name seckill-master。'],
+  },
+  seckill: {
+    title: 'Redis 高并发秒杀示例',
+    summary: '可直接点击下方按钮真实下单：Redis Lua 原子预占库存，MySQL 记录订单，RabbitMQ 异步处理；失败订单通过死信队列释放预占库存。',
+    steps: ['Compose 中 Redis 主从与 Sentinel 提供主节点自动发现；IDEA 默认连接本机 Redis，也可选择 sentinel-local。', '活动 1001 的 MySQL seckill_activity 是最终库存账本，初始 100 件；Redis 保存可用库存视图并且不覆盖已有预占。', 'Controller 从 Authentication 读取用户名，Lua 原子检查库存与一人一单并预占 Redis 可用库存。', '服务先写入 PENDING 订单，再以 RabbitMQ publisher confirm 确认消息进入持久化队列。', '消费者使用状态 CAS 防重复消费，再在同一 MySQL 事务内执行“活动库存减一 + 订单改 SUCCEEDED”；条件更新确保最终库存不会小于 0。', '如果 MySQL 已无库存，订单改 FAILED 且数据库不扣库存；消费重试耗尽进入死信后，幂等 Lua 释放 Redis 预占。'],
+    configTitle: 'Compose 与 Spring Boot Redis 配置',
+    config: `# application.yml：IDEA 默认使用 localhost:6379 单机 Redis\nspring:\n  data:\n    redis:\n      host: \${REDIS_HOST:localhost}\n      port: \${REDIS_PORT:6379}\n\n# IDEA Run Configuration → Active profiles 填 sentinel-local\n# application-sentinel-local.yml：\nspring.data.redis.sentinel:\n  master: seckill-master\n  nodes: localhost:26379, localhost:26380, localhost:26381\n\n# Docker Compose 内部 profile 使用容器 DNS 名 sentinel`,
+    codeTitle: '临时预占与最终库存事务',
+    code: `// Redis Lua：高并发下先预占可用库存\nredis.call('DECR', stockKey)\nredis.call('SADD', buyersKey, username)\n\n// MySQL 先记录 PENDING，RabbitMQ 持久化消息\nmapper.insert(order)\nrabbit.convertAndSend(EXCHANGE, ROUTING_KEY, event, correlationData)\n\n// SeckillOrderProcessor.confirmOrder 使用 @Transactional\nUPDATE seckill_order SET status='PROCESSING'\n WHERE id=? AND status='PENDING'; -- CAS 抢占消费权\nUPDATE seckill_activity SET stock=stock-1\n WHERE id=? AND stock>0; -- 影响行数为 1 才表示有库存\nUPDATE seckill_order SET status='SUCCEEDED'\n WHERE id=? AND status='PROCESSING';\n// 三条 SQL 同一事务，任一步异常都会回滚\n\n// DB 库存不足或死信：订单 FAILED，Redis Lua 幂等回补`,
+    notes: ['Redis 可用库存是并发保护用的预占视图；MySQL seckill_activity.stock 是最终成交库存。MQ 消费将数据库扣库存和订单改成功放进同一事务，事务没提交就没有最终扣减。', 'Redis、MySQL、RabbitMQ 不能组成单一原子事务。示例用 Publisher Confirm、订单状态 CAS、重试、死信和 Redis 补偿实现最终一致；生产还要 Outbox、死信告警和库存对账。', '实现位置包括 SeckillController、SeckillServiceImpl、SeckillOrderProcessor、SeckillOrderConsumer、SeckillActivityMapper、RabbitMqConfig 和 Redis Lua。'],
   },
   mq: {
     title: '消息队列与异步处理',
@@ -98,7 +108,7 @@ export const backendLessons: Record<string, BackendLesson> = {
     config: `spring:\n  rabbitmq:\n    host: \${RABBITMQ_HOST:localhost}\n    port: \${RABBITMQ_PORT:5672}\n    username: \${RABBITMQ_USERNAME:learning}\n    password: \${RABBITMQ_PASSWORD:learning_pass}\n    publisher-confirm-type: correlated\n    publisher-returns: true`,
     codeTitle: '后端生产消息与消费消息',
     code: `@Component\nclass OrderEvents {\n  private final RabbitTemplate rabbit;\n  OrderEvents(RabbitTemplate rabbit) { this.rabbit = rabbit; }\n\n  void publishCreated(long orderId) {\n    rabbit.convertAndSend("order.events", "order.created",\n      new OrderCreated(orderId));\n  }\n\n  @RabbitListener(queues = "order.created.queue")\n  void onCreated(OrderCreated event) {\n    // 先检查 eventId 是否已处理，再执行业务\n    notificationService.sendOnce(event.orderId());\n  }\n}`,
-    notes: ['消息队列技术有 RabbitMQ、Kafka 等选择；本段以 RabbitMQ 展示 Spring AMQP 写法。', '发送成功不代表业务处理完成；生产端确认、消费 ACK、重试和幂等都要覆盖。'],
+    notes: ['Compose 会启动带管理页面的 RabbitMQ，地址 http://localhost:15672，账号 learning，密码 learning_pass。', '秒杀订单使用持久化队列、Publisher Confirm、消费重试、死信队列和 MySQL 状态幂等更新。'],
   },
   logging: {
     title: '日志、审计与链路追踪',
@@ -108,7 +118,7 @@ export const backendLessons: Record<string, BackendLesson> = {
     config: `<configuration>\n  <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">\n    <encoder class="net.logstash.logback.encoder.LogstashEncoder">\n      <includeMdcKeyName>traceId</includeMdcKeyName>\n      <includeMdcKeyName>userId</includeMdcKeyName>\n    </encoder>\n  </appender>\n  <root level="INFO"><appender-ref ref="JSON" /></root>\n</configuration>`,
     codeTitle: '过滤器设置并清理 MDC',
     code: `try {\n  MDC.put("traceId", request.getHeader("X-Trace-Id"));\n  MDC.put("userId", currentUser.id());\n  filterChain.doFilter(request, response);\n} finally {\n  MDC.remove("traceId");\n  MDC.remove("userId");\n}`,
-    notes: ['日志查看页面应调用受保护的后端分页检索接口，限制查询时间范围并对敏感字段脱敏。', '高并发生产环境可组合 OpenTelemetry、Micrometer Tracing 和集中式日志平台。'],
+    notes: ['秒杀业务审计已写入 MySQL operation_log；下方分页页面通过 GET /api/logs 查询，仅 user:list 管理权限可访问。', 'IDEA Run 控制台仍输出服务运行日志；结构化集中采集、traceId 全链路追踪可继续作为扩展练习。'],
   },
   deploy: {
     title: 'Nginx、Docker 与 Kubernetes 部署',
@@ -121,3 +131,81 @@ export const backendLessons: Record<string, BackendLesson> = {
     notes: ['仓库 Compose 配置用于本机一键启动当前学习环境；Kubernetes 清单展示生产部署的基础对象，还需配套 Ingress、Secret、资源配额与监控。'],
   },
 };
+
+/** 每课对应真实源码、验证办法和练习；细节以仓库实现为准。 */
+export interface BackendLessonGuide {
+  files: string[];
+  verify: string[];
+  pitfalls: string[];
+  exercises: string[];
+}
+
+export const backendLessonGuides: Record<string, BackendLessonGuide> = {
+  rbac: {
+    files: ['backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/java/com/learning/cloud/security/SecurityConfig.java', 'backend/account-service/src/main/java/com/learning/cloud/controller/RbacAdminController.java', 'backend/account-service/src/main/java/com/learning/cloud/service/impl/RbacServiceImpl.java', 'backend/account-service/src/main/resources/schema.sql'],
+    verify: ['登录 admin，读取 /api/auth/codes。', '用 jack 请求一个管理员 API，观察 403；用 admin 再请求。', '在 HexHub 查看 sys_user_role 与 sys_role_permission 的关系。'],
+    pitfalls: ['隐藏前端按钮不是授权；后端每个敏感接口仍要校验。', '检查权限码是否与 @PreAuthorize 字符串完全一致。'],
+    exercises: ['给表单导出增加 form:export 权限，并确保普通用户请求返回 403。', '解释用户、角色、权限三张关系如何查到一个权限码。'],
+  },
+  auth: {
+    files: ['backend/account-service/src/main/java/com/learning/cloud/controller/AuthController.java', 'backend/common/src/main/java/com/learning/cloud/JwtService.java', 'backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/resources/application.yml'],
+    verify: ['POST /api/auth/login，body 用 {"username":"admin","password":"123456"}。', '把 data.accessToken 放进 Authorization: Bearer 请求 /api/users/me。', '用错误密码登录，预期 401。'],
+    pitfalls: ['JWT 是签名令牌，不是加密的密码保险箱；不要把密码放进 Token。', '本项目 OAuth 流程是模拟授权，不是正式 OAuth2 身份服务。'],
+    exercises: ['在 LoginDto 增加校验并观察错误输入的响应。', '追踪 JWT 从签发、请求头传递、过滤器验签到 SecurityContext 的路径。'],
+  },
+  nacos: {
+    files: ['backend/account-service/src/main/resources/application.yml', 'backend/form-service/src/main/resources/application.yml', 'backend/gateway-service/src/main/resources/application.yml', 'compose.yaml'],
+    verify: ['docker compose ps 确认 Nacos 运行，再打开 http://localhost:8080。', '查看服务列表中的 account-service、form-service、gateway-service。', '修改服务端口后重启，确认注册实例随之更新。'],
+    pitfalls: ['IDEA 运行时用 localhost:8848；Docker 容器内用 nacos:8848。', '远程 Data ID 要与 spring.config.import 文件名相同，例如 form-service.yaml。'],
+    exercises: ['在 Nacos 新建 form-service.yaml 放置一个非敏感开关，读取前后效果。', '停止 Nacos 后观察 optional 导入是否回退到本地配置。'],
+  },
+  gateway: {
+    files: ['backend/gateway-service/src/main/resources/application.yml', 'backend/gateway-service/src/main/java/com/learning/cloud/GatewayServiceApplication.java', 'compose.yaml'],
+    verify: ['通过 8081 调用登录和表单接口；再对照业务服务端口直连。', '确认 /api/forms 与 /api/seckill 路由到 form-service。', '观察 gateway 日志中的路由与服务发现错误。'],
+    pitfalls: ['请求路径未匹配 Path 谓词会得到 404。', 'Gateway 使用 lb:// 服务名需要服务已注册到 Nacos。'],
+    exercises: ['新增一个 /api/demo/** 路由并指向新服务名。', '解释浏览器只需要访问 Gateway 端口的原因。'],
+  },
+  openfeign: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/client/AccountRbacClient.java', 'backend/form-service/src/main/java/com/learning/cloud/security/FormJwtAuthFilter.java', 'backend/account-service/src/main/java/com/learning/cloud/controller/InternalRbacController.java', 'backend/form-service/src/main/java/com/learning/cloud/FormServiceApplication.java'],
+    verify: ['从网关调用表单 API，检查 form-service 是否能从 account-service 读取当前权限。', '临时停止账号服务，观察 Feign 超时错误，再恢复服务。', '检查两个服务日志的请求路径和内部 token 校验。'],
+    pitfalls: ['@FeignClient 的 name 是 Nacos 服务名，不是 localhost URL。', '内部服务调用也要鉴权；不能把内部 token 放进浏览器。'],
+    exercises: ['增加一个只读内部接口并用 Feign 调用，定义清楚 DTO 返回类型。', '为 Feign 增加超时配置并说明超时与重试的区别。'],
+  },
+  mysql: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/FormController.java', 'backend/form-service/src/main/java/com/learning/cloud/dto/FormSaveDto.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/FormServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/DemoForm.java', 'backend/form-service/src/main/java/com/learning/cloud/vo/FormItemVo.java', 'backend/account-service/src/main/resources/schema.sql'],
+    verify: ['POST /api/forms 新增一条记录，再在 HexHub 查询 demo_form。', 'GET /api/forms?page=1&size=5&keyword=第一条，检查 total 与 records。', 'PUT 修改、DELETE 删除后重新查询确认结果。'],
+    pitfalls: ['DTO 是请求格式，Entity 对应数据库，VO 是响应格式；不要混成一个万能对象。', '分页 size 有上限，避免一次读出全表。DDL 初始化脚本不是业务查询代码。'],
+    exercises: ['添加一个状态字段并贯穿 schema、Entity、DTO、Service、VO。', '给列表增加状态筛选，并确保 SQL 条件仅在参数有值时生效。'],
+  },
+  redis: {
+    files: ['backend/form-service/src/main/resources/application.yml', 'compose.yaml', 'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java'],
+    verify: ['docker exec spring-learning-redis redis-cli PING 应返回 PONG。', 'GET seckill:activity:1001:stock 查看初始化库存。', '重启 form-service 后再次 GET，确认已有库存不会被重置。'],
+    pitfalls: ['Redis key 要有清晰前缀、生命周期和恢复策略。', 'AOF 有助于恢复 Redis 数据，但不能代替 MySQL 业务订单。'],
+    exercises: ['用 Redis CLI 设置带 TTL 的临时 key，再观察过期。', '解释主从复制和 Sentinel 故障转移分别解决什么问题。'],
+  },
+  seckill: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/SeckillController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderProcessor.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderConsumer.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/SeckillActivityMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java', 'backend/account-service/src/main/resources/schema.sql'],
+    verify: ['登录后点击“立即秒杀”：Redis 可用库存先预占，MySQL 成交库存暂时不变。', '订单变成 SUCCEEDED 后，seckill_activity.stock 减 1，订单状态与库存扣减同一事务提交。', '重复参与返回 DUPLICATE；活动售罄返回 SOLD_OUT；确认 MySQL 库存不会小于 0。', '测试投递或消费失败补偿，检查订单 FAILED、数据库库存不变、Redis 预占恢复。'],
+    pitfalls: ['用户名从 Authentication 获取，不能接受客户端传入 userId。', '失败订单的 Redis 库存回补必须幂等；不能简单每次异常都 INCR。', 'Redis、MySQL、RabbitMQ 通过 Saga 最终一致，需给死信队列配置监控和库存对账。'],
+    exercises: ['构造可重放的消费事件，验证同一 orderId 不会重复改变状态。', '扩展活动结束时间，并在 Lua 内校验活动状态和库存。'],
+  },
+  mq: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderConsumer.java', 'backend/form-service/src/main/resources/application.yml', 'compose.yaml'],
+    verify: ['打开 http://localhost:15672 登录 learning / learning_pass 查看 learning.seckill.order 队列。', '前端提交秒杀后查看消息投递、消费者 ACK 和订单状态。', '停止消费者模拟异常，确认 3 次重试后消息进入 learning.seckill.order.dead。'],
+    pitfalls: ['仅调用 convertAndSend 不等于消息已被消费。', '生产端确认、消费者 ACK、重试、死信和幂等是不同环节。'],
+    exercises: ['定义带 eventId 的订单事件并说明重复消费如何避免重复业务。', '画出 Outbox 表、消息发布器和消费者之间的重试流程。'],
+  },
+  logging: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/OperationLogController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/OperationLogServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/OperationLog.java', 'frontend/apps/web-antd/src/views/learning/module.vue'],
+    verify: ['完成一次秒杀，在当前页面的日志表格查询“秒杀下单”。', '翻页、按用户或操作关键词搜索并核对 total。', '使用无 user:list 权限的账号调用 GET /api/logs，确认返回 403。'],
+    pitfalls: ['日志不能泄漏认证凭证。', 'traceId 需要跨 Gateway 和 Feign 传递，单服务生成不足以串链路。'],
+    exercises: ['为秒杀失败增加结构化日志字段：activityId、原因、traceId。', '定义一条 RBAC 管理审计日志需要记录哪些字段。'],
+  },
+  deploy: {
+    files: ['compose.yaml', 'backend/account-service/Dockerfile', 'backend/form-service/Dockerfile', 'backend/gateway-service/Dockerfile', 'README.md'],
+    verify: ['先运行 docker compose config 检查 YAML，再启动基础设施。', '镜像构建前确认 Docker Desktop 正常且基础镜像可拉取。', '用健康检查与端口确认服务启动，不要只看容器处于 running。'],
+    pitfalls: ['Compose 服务间连接用服务名；宿主机 IDEA 连接使用 localhost。', 'down -v 会删除命名卷数据库数据。', 'Dockerfile 构建需要访问 Maven 与基础镜像仓库。'],
+    exercises: ['给服务添加 healthcheck 和 restart policy。', '为 Kubernetes Deployment 增加 requests/limits 与 Secret 环境变量。'],
+  },
+};
+

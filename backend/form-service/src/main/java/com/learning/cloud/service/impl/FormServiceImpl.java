@@ -2,7 +2,6 @@ package com.learning.cloud.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.learning.cloud.dto.FormPageQueryDto;
 import com.learning.cloud.dto.FormSaveDto;
 import com.learning.cloud.entity.DemoForm;
@@ -16,13 +15,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 表单业务层：用 MyBatis-Plus Wrapper 和分页插件完成常用 CRUD。 */
 @Service
-public class FormServiceImpl extends ServiceImpl<DemoFormMapper, DemoForm> implements FormService {
+public class FormServiceImpl implements FormService {
+  private final DemoFormMapper mapper;
+  public FormServiceImpl(DemoFormMapper mapper) { this.mapper = mapper; }
   @Override
   public PageVo<FormItemVo> pageForms(FormPageQueryDto query) {
     int pageNumber = Math.max(1, query.getPage());
     int pageSize = Math.min(100, Math.max(1, query.getSize()));
     String keyword = query.getKeyword() == null ? "" : query.getKeyword().trim();
-    Page<DemoForm> result = page(new Page<>(pageNumber, pageSize),
+    Page<DemoForm> result = mapper.selectPage(new Page<>(pageNumber, pageSize),
         Wrappers.<DemoForm>lambdaQuery()
             .like(!keyword.isBlank(), DemoForm::getName, keyword)
             .orderByDesc(DemoForm::getId));
@@ -36,7 +37,7 @@ public class FormServiceImpl extends ServiceImpl<DemoFormMapper, DemoForm> imple
     DemoForm form = new DemoForm();
     form.setName(request.name().trim());
     form.setDescription(request.description() == null ? "" : request.description());
-    save(form);
+    mapper.insert(form);
     return form.getId();
   }
 
@@ -47,10 +48,10 @@ public class FormServiceImpl extends ServiceImpl<DemoFormMapper, DemoForm> imple
     form.setId(id);
     form.setName(request.name().trim());
     form.setDescription(request.description() == null ? "" : request.description());
-    return updateById(form);
+    return mapper.updateById(form) > 0;
   }
 
   @Override
   @Transactional
-  public boolean deleteForm(long id) { return removeById(id); }
+  public boolean deleteForm(long id) { return mapper.deleteById(id) > 0; }
 }

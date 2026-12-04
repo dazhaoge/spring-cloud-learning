@@ -45,6 +45,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       SPRING_DATASOURCE_USERNAME: learning
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       APP_UPLOAD_DIR: /app/uploads
       APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
       APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
@@ -66,6 +68,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       SPRING_DATASOURCE_USERNAME: learning
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      SPRING_PROFILES_ACTIVE: sentinel
       APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
       APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
     depends_on:
@@ -73,6 +76,8 @@ services:
         condition: service_healthy
       nacos:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
       account-service:
         condition: service_started
     restart: unless-stopped
@@ -94,6 +99,23 @@ services:
       form-service:
         condition: service_started
     restart: unless-stopped
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: spring-learning-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: learning
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-learning_pass}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
   redis:
     image: redis:7-alpine
     container_name: spring-learning-redis
@@ -103,7 +125,48 @@ services:
     volumes:
       - redis_data:/data
     restart: unless-stopped
+  redis-replica:
+    image: redis:7-alpine
+    container_name: spring-learning-redis-replica
+    command: ["redis-server", "--replicaof", "redis", "6379", "--appendonly", "yes"]
+    depends_on:
+      - redis
+    restart: unless-stopped
+  redis-sentinel-1:
+    image: redis:7-alpine
+    container_name: spring-learning-redis-sentinel-1
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && exec redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./backend/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on:
+      - redis
+      - redis-replica
+    ports: ["26379:26379"]
+    restart: unless-stopped
+  redis-sentinel-2:
+    image: redis:7-alpine
+    container_name: spring-learning-redis-sentinel-2
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && exec redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./backend/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on:
+      - redis
+      - redis-replica
+    ports: ["26380:26379"]
+    restart: unless-stopped
+  redis-sentinel-3:
+    image: redis:7-alpine
+    container_name: spring-learning-redis-sentinel-3
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && exec redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./backend/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on:
+      - redis
+      - redis-replica
+    ports: ["26381:26379"]
+    restart: unless-stopped
 volumes:
   mysql_data:
   redis_data:
   avatar_data:
+  rabbitmq_data:

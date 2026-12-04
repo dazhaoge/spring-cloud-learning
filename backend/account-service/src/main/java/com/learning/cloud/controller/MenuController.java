@@ -18,6 +18,8 @@ public class MenuController {
     Set<String> permissions = authentication.getAuthorities().stream()
         .map(org.springframework.security.core.GrantedAuthority::getAuthority).collect(Collectors.toSet());
     List<Map<String, Object>> lessons = List.of(
+        lesson("LearningPath", "learning-path", "完整学习路线", "/learning/learning-path", "lucide:map"),
+        lesson("JavaBackendFromZero", "java-backend-from-zero", "Java 后端从零开始", "/learning/java-backend-from-zero", "lucide:graduation-cap"),
         lesson("LearningOverview", "overview", "课程总览", "/learning/index", "lucide:book-open"),
         lesson("LearningRbac", "rbac", "RBAC 权限控制", "/learning/module", "lucide:key-round"),
         lesson("LearningAuth", "auth", "认证与授权", "/learning/module", "lucide:shield-check"),
@@ -26,6 +28,7 @@ public class MenuController {
         lesson("LearningOpenFeign", "openfeign", "OpenFeign 服务调用", "/learning/module", "lucide:waypoints"),
         lesson("LearningMysql", "mysql", "MySQL 与分页 CRUD", "/learning/module", "lucide:database"),
         lesson("LearningRedis", "redis", "Redis 缓存与高可用", "/learning/module", "lucide:layers"),
+        lesson("LearningSeckill", "seckill", "秒杀完整示例", "/learning/module", "lucide:zap"),
         lesson("LearningMq", "mq", "消息队列", "/learning/module", "lucide:mail"),
         lesson("LearningLogging", "logging", "日志与链路追踪", "/learning/module", "lucide:scroll-text"),
         lesson("LearningDeploy", "deploy", "Nginx、Docker 与 Kubernetes", "/learning/module", "lucide:container"));

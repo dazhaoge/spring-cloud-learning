@@ -12,9 +12,15 @@ docker compose up -d --build
 
 API: `http://localhost:8081`。分页 CRUD：`GET /api/forms?page=1&size=10&keyword=`；新增 `POST /api/forms`；更新 `PUT /api/forms/{id}`；删除 `DELETE /api/forms/{id}`。JSON 示例：`{"name":"第一条示例","description":"分页 CRUD"}`。
 
+IDEA 默认 Run Configuration 使用 `localhost:6379` 单机 Redis。想让 IDEA 连接 Sentinel，在 form-service Run Configuration 的 Active profiles 填 `sentinel-local`；Compose 容器内部使用 `sentinel` profile 与容器服务名连接。
+
 HexHub 新建 MySQL 连接：MySQL、主机 `127.0.0.1`、端口 `3306`、用户名 `learning`、密码 `learning_pass`、数据库 `learning_platform`。Root 密码 `learning_root`。本地学习默认值，不要暴露到公网。Compose 使用命名卷保存数据；`docker compose down` 保留卷，`docker compose down -v` 会删除数据库数据。
 
-Nacos 控制台：<http://localhost:8080/>；Redis 暴露 `6379` 且启用 AOF。Compose 暂时以独立 Nacos、Redis 容器提供后续课程环境。
+Nacos 控制台：<http://localhost:8080/>；Redis 主节点暴露 `6379` 并开启 AOF，另有一个 replica 和三个 Sentinel。RabbitMQ 管理台：<http://localhost:15672/>，账号 `learning`，密码 `learning_pass`。在 IDEA 运行后端时启动依赖：
+
+```powershell
+docker compose up -d mysql nacos redis rabbitmq redis-replica redis-sentinel-1 redis-sentinel-2 redis-sentinel-3
+```
 
 ## 前端
 
@@ -41,11 +47,13 @@ Docker Compose 中仅映射 Gateway 的 8081；服务间调用使用 Nacos 注�
 
 ## 课程路径
 
-左侧“后端学习路线”菜单由后端控制，包含课程总览、认证与授权、Nacos 注册与配置、Gateway、OpenFeign、MySQL 分页 CRUD、Redis、消息队列、日志与链路追踪、Nginx/Docker/Kubernetes。每个模块页提供概念步骤、后端配置片段、Java 服务端代码和实践提示。实际运行的用户/表单 CRUD 页面保留在独立的“功能示例”菜单中。
+左侧“后端学习路线”菜单由后端控制，包含认证与授权、Nacos、Gateway、OpenFeign、MySQL/DTO-VO 分层、Redis、秒杀、消息队列、日志、Nginx/Docker/Kubernetes。每个模块页提供概念、真实源码位置、验证步骤、常见错误和练习题。
+
+零基础完整操作手册：[`docs/java-backend-from-zero.md`](docs/java-backend-from-zero.md)。课程顺序：[`docs/learning-path.md`](docs/learning-path.md)。接口与源码速查：[`docs/backend-learning.md`](docs/backend-learning.md)。
 
 ## 当前实现状态
 
-当前可运行：独立 Gateway、账号/RBAC 服务、表单服务；Nacos 注册发现；表单服务通过 OpenFeign 读取账号服务的实时权限；JWT 与模拟 OAuth2 登录、Vben 登录初始化、后端动态菜单、MySQL 用户列表/个人资料编辑、头像文件上传、MySQL 分页 CRUD。服务共同访问本地学习用的 MySQL 数据库，业务表分开。
+当前实现包含：独立 Gateway、账号/RBAC 服务、表单服务；Nacos 注册发现；表单服务通过 OpenFeign 读取账号服务的实时权限；JWT 与模拟 OAuth2 登录、Vben 登录初始化、后端动态菜单、用户资料与头像、MySQL 分页 CRUD。秒杀页面可真实提交订单：Redis Lua 预占可用库存；RabbitMQ 消费时在同一 MySQL 事务中扣减最终活动库存并确认订单，失败回补 Redis 预占；另含管理员审计日志分页页面。Redis Compose 配置包含主从复制和三 Sentinel 自动故障转移。
 
-后续课程继续加入 MQ、日志追踪、Redis 主从/哨兵、Nginx、Kubernetes，并把共享数据库进一步拆成服务独立的数据存储。后端容器基于 Java 17 构建，宿主机无需安装 Java。
+秒杀示例展示 Redis、MySQL、RabbitMQ 之间基于状态 CAS 和幂等补偿的最终一致性。真实线上系统还需补充 Outbox/对账任务、死信告警、压测与故障演练；教学工程仍与生产部署有差距。
 

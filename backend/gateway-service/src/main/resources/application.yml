@@ -19,5 +19,5 @@ spring:
             - id: form-service
               uri: lb://form-service
               predicates:
-                - Path=/api/forms/**
+                - Path=/api/forms/**,/api/seckill/**,/api/logs/**
 management.endpoints.web.exposure.include: health,info,gateway

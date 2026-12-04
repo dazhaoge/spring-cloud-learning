@@ -1,0 +1,10 @@
+# IDEA 本机运行时通过 Compose 暴露出来的 Sentinel 端口连接。
+spring:
+  data:
+    redis:
+      sentinel:
+        master: seckill-master
+        nodes:
+          - localhost:26379
+          - localhost:26380
+          - localhost:26381

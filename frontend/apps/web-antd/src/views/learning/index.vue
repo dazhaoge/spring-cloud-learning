@@ -32,6 +32,19 @@ const applicationCode = `@SpringBootApplication\npublic class LearningApplicatio
       </article>
     </section>
 
+    <section class="grid gap-4 md:grid-cols-2">
+      <RouterLink to="/learning/learning-path" class="rounded-xl border border-primary/30 bg-primary/5 p-5 text-card-foreground transition-colors hover:bg-accent">
+        <p class="text-sm font-medium text-primary">从课程地图开始</p>
+        <h2 class="mt-2 text-lg font-semibold">完整学习路线</h2>
+        <p class="mt-2 text-sm leading-6 text-muted-foreground">按先后依赖安排 Java、数据库、Spring Boot、微服务和部署实战。</p>
+      </RouterLink>
+      <RouterLink to="/learning/java-backend-from-zero" class="rounded-xl border border-border bg-card p-5 text-card-foreground transition-colors hover:bg-accent">
+        <p class="text-sm font-medium text-primary">适合零基础</p>
+        <h2 class="mt-2 text-lg font-semibold">Java 后端从零开始</h2>
+        <p class="mt-2 text-sm leading-6 text-muted-foreground">从装 JDK、IDEA 和 Docker，到看懂注解、项目分层并完成一个接口。</p>
+      </RouterLink>
+    </section>
+
     <section>
       <h2 class="mb-3 font-semibold">课程模块</h2>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
