@@ -8,11 +8,15 @@ CREATE TABLE IF NOT EXISTS demo_form (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,
   description TEXT,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  KEY idx_demo_form_deleted_id (deleted, id),
+  KEY idx_demo_form_deleted_created_id (deleted, created_at, id)
 );
 CREATE TABLE IF NOT EXISTS demo_user (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(80) NOT NULL UNIQUE,
+  password_hash VARCHAR(100) DEFAULT NULL,
   display_name VARCHAR(120) NOT NULL,
   email VARCHAR(180) NOT NULL DEFAULT '',
   avatar VARCHAR(500) NOT NULL DEFAULT '',

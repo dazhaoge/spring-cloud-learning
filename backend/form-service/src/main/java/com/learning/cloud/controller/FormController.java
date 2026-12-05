@@ -2,8 +2,8 @@ package com.learning.cloud.controller;
 
 import com.learning.cloud.dto.FormPageQueryDto;
 import com.learning.cloud.dto.FormSaveDto;
+import com.learning.cloud.api.PageResult;
 import com.learning.cloud.service.FormService;
-import com.learning.cloud.vo.PageVo;
 import com.learning.cloud.vo.FormItemVo;
 import jakarta.validation.Valid;
 import java.util.Map;
@@ -28,7 +28,7 @@ public class FormController {
 
   @GetMapping
   @PreAuthorize("hasAuthority('form:read')")
-  public PageVo<FormItemVo> page(@ModelAttribute FormPageQueryDto query) {
+  public PageResult<FormItemVo> page(@ModelAttribute FormPageQueryDto query) {
     return forms.pageForms(query);
   }
 

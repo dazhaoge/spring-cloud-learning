@@ -2,6 +2,7 @@ package com.learning.cloud.controller;
 
 import com.learning.cloud.dto.LoginDto;
 import com.learning.cloud.dto.OAuthTokenRequestDto;
+import com.learning.cloud.service.AccountAuthService;
 import com.learning.cloud.service.RbacService;
 import com.learning.cloud.vo.AuthTokenVo;
 import com.learning.cloud.JwtService;
@@ -23,15 +24,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthController {
   private final JwtService jwtService;
   private final RbacService rbacService;
+  private final AccountAuthService accountAuthService;
 
-  public AuthController(JwtService jwtService, RbacService rbacService) {
+  public AuthController(JwtService jwtService, RbacService rbacService, AccountAuthService accountAuthService) {
     this.jwtService = jwtService;
     this.rbacService = rbacService;
+    this.accountAuthService = accountAuthService;
   }
 
   @PostMapping("/login")
   public AuthTokenVo login(@Valid @RequestBody LoginDto body) {
-    if (!rbacService.userExists(body.username()) || !"123456".equals(body.password())) {
+    if (!accountAuthService.authenticate(body.username(), body.password())) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户名或密码错误");
     }
     return new AuthTokenVo(jwtService.issue(body.username()), "Bearer", 3600,

@@ -57,7 +57,7 @@ async function setupI18n(app: App, options: LocaleSetupOptions = {}) {
     ...localeConfig,
     defaultLocale: preferencesManager.getInitialPreferences().app.locale,
     initialLocale: preferences.app.locale,
-    missingWarn: !import.meta.env.PROD,
+    missingWarn: false,
     ...options,
     onLocaleChanged(locale) {
       if (preferences.app.locale !== locale) {

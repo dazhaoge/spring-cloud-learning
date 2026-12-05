@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { DatePicker } from 'ant-design-vue';
+import type { Dayjs } from 'dayjs';
 
 import { useAccess } from '@vben/access';
 
 import type { DemoForm } from '#/api';
 import { createFormApi, deleteFormApi, getFormsApi, updateFormApi } from '#/api';
 
+const RangePicker = DatePicker.RangePicker;
+
 const rows = ref<DemoForm[]>([]);
 const page = ref(1);
 const size = ref(10);
 const total = ref(0);
 const keyword = ref('');
+const createdAtRange = ref<[Dayjs, Dayjs]>();
 const editingId = ref<number | null>(null);
 const name = ref('');
 const description = ref('');
@@ -22,7 +27,9 @@ const canDelete = computed(() => hasAccessByCodes(['form:delete']));
 const canWrite = computed(() => canCreate.value || canUpdate.value);
 
 async function loadPage() {
-  const result = await getFormsApi(page.value, size.value, keyword.value);
+  const startDate = createdAtRange.value?.[0].format('YYYY-MM-DD');
+  const endDate = createdAtRange.value?.[1].format('YYYY-MM-DD');
+  const result = await getFormsApi(page.value, size.value, keyword.value, startDate, endDate);
   rows.value = result.items;
   total.value = result.total;
 }
@@ -89,20 +96,22 @@ onMounted(loadPage);
     <section class="rounded-lg border border-border bg-card p-5 text-card-foreground">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 class="font-semibold text-foreground">MySQL 记录（共 {{ total }} 条）</h2>
-        <form class="flex gap-2" @submit.prevent="page = 1; loadPage()">
+        <form class="flex flex-wrap gap-2" @submit.prevent="page = 1; loadPage()">
           <input v-model="keyword" class="rounded-md border border-input bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground" placeholder="按名称搜索" />
+          <RangePicker v-model:value="createdAtRange" format="YYYY-MM-DD" />
           <button class="rounded-md border border-border bg-background px-3 py-2 text-foreground hover:bg-accent">查询</button>
+          <button type="button" class="rounded-md border border-border bg-background px-3 py-2 text-foreground hover:bg-accent" @click="keyword = ''; createdAtRange = undefined; page = 1; loadPage()">重置</button>
         </form>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-sm">
-          <thead><tr class="border-b border-border text-muted-foreground"><th class="p-2">ID</th><th class="p-2">名称</th><th class="p-2">说明</th><th class="p-2">操作</th></tr></thead>
+          <thead><tr class="border-b border-border text-muted-foreground"><th class="p-2">ID</th><th class="p-2">名称</th><th class="p-2">说明</th><th class="p-2">创建时间</th><th class="p-2">操作</th></tr></thead>
           <tbody>
             <tr v-for="row in rows" :key="row.id" class="border-b border-border last:border-0">
-              <td class="p-2 text-foreground">{{ row.id }}</td><td class="p-2 text-foreground">{{ row.name }}</td><td class="p-2 text-foreground">{{ row.description }}</td>
+              <td class="p-2 text-foreground">{{ row.id }}</td><td class="p-2 text-foreground">{{ row.name }}</td><td class="p-2 text-foreground">{{ row.description }}</td><td class="p-2 text-foreground">{{ row.createdAt }}</td>
               <td class="space-x-3 p-2"><button v-if="canUpdate" class="text-primary hover:underline" @click="editRow(row)">编辑</button><button v-if="canDelete" class="text-destructive hover:underline" @click="removeRow(row.id)">删除</button><span v-if="!canUpdate && !canDelete" class="text-muted-foreground">只读</span></td>
             </tr>
-            <tr v-if="rows.length === 0"><td class="p-4 text-center text-muted-foreground" colspan="4">暂无数据</td></tr>
+            <tr v-if="rows.length === 0"><td class="p-4 text-center text-muted-foreground" colspan="5">暂无数据</td></tr>
           </tbody>
         </table>
       </div>

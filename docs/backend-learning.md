@@ -37,11 +37,13 @@
 - `account-service`：账号、JWT、用户、菜单、RBAC。控制器在 `controller/`，安全过滤器在 `security/`，业务服务在 `service/`，数据库访问在 `mapper/`。
 - `form-service`：表单 CRUD、OpenFeign 客户端、秒杀、审计日志。秒杀链路为 `Controller → Redis Lua 预占 → MySQL PENDING → RabbitMQ → @Transactional 库存扣减+订单确认`；任一数据库更新失败事务回滚，失败进入死信并补偿 Redis。
 - `gateway-service`：按 URL 路由到账号或表单服务。
-- `common`：跨服务复用 JWT 工具。
+- `common`：跨服务复用的 API 契约、分页数据类型和 JWT 工具。
+- `common-web`：账号与表单 MVC 服务共享的响应包装和异常映射；Gateway 不依赖此模块。
+- `mybatis-support`：依赖 MyBatis-Plus 的分页执行器，支持 Wrapper 和自定义 Mapper/XML 查询。
 
 ## 注意
 
 - `schema.sql` 用于建表与本地演示数据；不是 Controller 或 Service 中的业务 SQL。
-- 本机默认演示账号密码统一为 `123456`；仅限本机练习。
+- 本机演示账号首次启动时使用 `123456` 初始化；数据库只保存 `demo_user.password_hash` 中的 BCrypt 哈希，登录使用 `PasswordEncoder.matches` 校验，不保存或比较明文密码。
 - OAuth2 登录服务是模拟统一认证；RabbitMQ 秒杀消息有生产确认、消费重试和死信补偿。
 - Redis 主从与 Sentinel 由 Compose 启动；IDEA 默认仍通过 `localhost:6379` 连接 Redis 主节点。跨 Redis/MySQL/MQ 是 Saga 最终一致，不是单个原子事务；生产还需 Outbox、库存对账、死信告警和故障演练。

@@ -7,16 +7,17 @@ import {
   createSeckillOrderApi,
   getSeckillActivityApi,
   getSeckillOrderApi,
-  type SeckillOrderStatus,
 } from '#/api/core/seckill';
-import { getOperationLogsApi, type OperationLog } from '#/api/core/logs';
+import type { SeckillOrderStatus } from '#/api/core/seckill';
+import { getOperationLogsApi } from '#/api/core/logs';
+import type { OperationLog } from '#/api/core/logs';
 
+import BackendSourceCode from './BackendSourceCode.vue';
 import {
   backendLessonGuides,
   backendLessons,
-  type BackendLesson,
-  type BackendLessonGuide,
 } from './lessons';
+import type { BackendLesson, BackendLessonGuide } from './lessons';
 
 const route = useRoute();
 const moduleId = computed(() => route.path.split('/').at(-1) ?? '');
@@ -183,13 +184,12 @@ const guide = computed(() => backendLessonGuides[moduleId.value] ?? emptyGuide);
       <p class="mt-3 text-xs text-muted-foreground">需要先登录。Redis 只预占防止并发超卖；RabbitMQ 消费成功后，MySQL 在同一事务内扣减最终库存并确认订单。失败则释放预占。</p>
     </section>
 
+    <section class="rounded-lg border border-border bg-card p-5 text-card-foreground">
+      <h2 class="mb-1 font-semibold">跟着这些后端源码阅读</h2>
+      <BackendSourceCode :files="guide.files" />
+    </section>
+
     <section class="grid gap-5 xl:grid-cols-2">
-      <article class="rounded-lg border border-border bg-card p-5 text-card-foreground">
-        <h2 class="font-semibold">跟着这些后端源码阅读</h2>
-        <ol class="mt-3 list-decimal space-y-2 pl-5 font-mono text-sm text-muted-foreground">
-          <li v-for="file in guide.files" :key="file" class="break-all">{{ file }}</li>
-        </ol>
-      </article>
       <article class="rounded-lg border border-border bg-card p-5 text-card-foreground">
         <h2 class="font-semibold">一步一步验证</h2>
         <ol class="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">

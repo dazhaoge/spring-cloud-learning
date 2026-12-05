@@ -4,7 +4,7 @@ export interface DemoForm {
   id: number;
   name: string;
   description: string;
-  created_at: string;
+  createdAt: string;
 }
 
 export interface DemoFormPage {
@@ -12,11 +12,12 @@ export interface DemoFormPage {
   total: number;
   page: number;
   size: number;
+  totalPages: number;
 }
 
-export function getFormsApi(page: number, size: number, keyword = '') {
+export function getFormsApi(page: number, size: number, keyword = '', startDate?: string, endDate?: string) {
   return requestClient.get<DemoFormPage>('/forms', {
-    params: { page, size, keyword },
+    params: { page, size, keyword, startDate, endDate },
   });
 }
 

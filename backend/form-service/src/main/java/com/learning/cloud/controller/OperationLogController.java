@@ -1,8 +1,9 @@
 package com.learning.cloud.controller;
 
 import com.learning.cloud.service.OperationLogService;
+import com.learning.cloud.api.PageResult;
+import com.learning.cloud.api.PageQuery;
 import com.learning.cloud.vo.OperationLogVo;
-import com.learning.cloud.vo.PageVo;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,8 +19,8 @@ public class OperationLogController {
 
   @GetMapping
   @PreAuthorize("hasAuthority('user:list')")
-  public PageVo<OperationLogVo> page(@RequestParam(defaultValue = "1") int page,
+  public PageResult<OperationLogVo> page(@RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String keyword) {
-    return logs.page(Math.max(page, 1), Math.min(Math.max(size, 1), 100), keyword);
+    return logs.page(PageQuery.of(page, size), keyword);
   }
 }

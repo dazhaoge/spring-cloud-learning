@@ -36,9 +36,9 @@ export const backendLessons: Record<string, BackendLesson> = {
     steps: ['先看 AuthController.login 如何签发 Token，再看 JwtAuthFilter 如何解析 Bearer Token。', '过滤器将用户名和 RBAC 权限放入 SecurityContext，SecurityConfig 要求 /api/** 登录。', 'Controller 上的 @PreAuthorize 进一步决定用户能否操作某项资源。'],
     configTitle: '本机 application.yml 中的演示密钥',
     config: `app:\n  jwt:\n    secret: \${APP_JWT_SECRET:local-learning-only-change-this-secret}\n\n# 本机通过环境变量覆盖；真实环境不要提交密钥`,
-    codeTitle: '真实调用顺序：登录签发、过滤器验签',
-    code: `// AuthController.login：验证演示账号后签发\nreturn new AuthTokenVo(jwtService.issue(body.username()),\n    "Bearer", 3600, "jwt");\n\n// JwtAuthFilter：解析后续请求的 Authorization 头\nString header = request.getHeader("Authorization");\nif (header != null && header.startsWith("Bearer ")) {\n  String username = jwtService.subject(header.substring(7));\n  // 加载 RBAC 权限并写入 SecurityContext\n}`,
-    notes: ['OAuth2 授权入口是本地 mock-consent，不是生产 OAuth2 服务。真实项目还需授权服务器、客户端注册、state/PKCE 与令牌轮换。'],
+    codeTitle: '真实调用顺序：BCrypt 校验、登录签发、过滤器验签',
+    code: `// AccountAuthServiceImpl：数据库保存 password_hash，不保存明文\nDemoUser user = users.selectOne(queryByUsername(username));\nboolean valid = user != null\n    && passwordEncoder.matches(rawPassword, user.getPasswordHash());\n\n// AuthController：密码正确后才签发 JWT\nif (!accountAuthService.authenticate(body.username(), body.password())) {\n  throw new ResponseStatusException(\n      HttpStatus.UNAUTHORIZED, "用户名或密码错误");\n}\nreturn new AuthTokenVo(jwtService.issue(body.username()),\n    "Bearer", 3600, "jwt");\n\n// JwtAuthFilter：后续请求验证 Authorization 头\nString header = request.getHeader("Authorization");\nif (header != null && header.startsWith("Bearer ")) {\n  String username = jwtService.subject(header.substring(7));\n  // 加载 RBAC 权限并写入 SecurityContext\n}`,
+    notes: ['数据库仅存 demo_user.password_hash 的 BCrypt 哈希；matches 会验证密码，不会解密哈希。演示账号首次启动密码为 123456。', 'OAuth2 授权入口是本地 mock-consent，不是生产 OAuth2 服务。真实项目还需授权服务器、客户端注册、state/PKCE 与令牌轮换。'],
   },
   nacos: {
     title: 'Nacos 注册发现与配置中心',
@@ -73,12 +73,30 @@ export const backendLessons: Record<string, BackendLesson> = {
   mysql: {
     title: 'MySQL 与分页 CRUD 接口',
     summary: '本项目按 Controller、DTO、Service、Mapper、Entity、VO 分层；MyBatis-Plus Mapper 负责数据库 CRUD 和分页。',
-    steps: ['请求对象与数据库实体分开，校验输入后再进入业务层。', '分页查询同时返回 items 和 total；排序字段使用白名单，不能直接拼接用户传来的列名。', '事务放在 Service 的业务边界，异常统一转换为 API 响应。'],
+    steps: ['请求对象与数据库实体分开，校验输入后再进入业务层。', '所有分页接口用 MybatisPageHelper 统一限制 page/size 并组装 items/total/totalPages；搜索条件仍放在 Wrapper 或 Mapper XML。', '事务放在 Service 的业务边界，异常统一转换为 API 响应。'],
     configTitle: 'application.yml：通过环境变量连接数据库',
     config: `spring:\n  datasource:\n    url: \${DB_URL:jdbc:mysql://localhost:3306/learning_platform}\n    username: \${DB_USERNAME:learning}\n    password: \${DB_PASSWORD:learning_pass}\n    hikari:\n      maximum-pool-size: 10`,
     codeTitle: 'MyBatis-Plus 实际分页代码',
-    code: `Page<DemoForm> result = mapper.selectPage(\n  new Page<>(pageNumber, pageSize),\n  Wrappers.<DemoForm>lambdaQuery()\n    .like(!keyword.isBlank(), DemoForm::getName, keyword)\n    .orderByDesc(DemoForm::getId));\n\nList<FormItemVo> items = result.getRecords().stream()\n  .map(FormItemVo::from).toList();\nreturn new PageVo<>(items, result.getTotal(),\n  pageNumber, pageSize);`,
-    notes: ['本仓库 /api/forms 是可运行实现，代码展示真实 Mapper/Page/VO 用法，不使用 Repository 或 JdbcTemplate。', 'schema.sql 负责建表和演示数据初始化；团队项目可进一步使用 Flyway/Liquibase 管理版本迁移。'],
+    code: `LocalDate startDate = query.getStartDate();
+LocalDate endDate = query.getEndDate();
+if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+  throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "开始日期不能晚于结束日期");
+}
+LocalDateTime start = startDate == null ? null : startDate.atStartOfDay();
+LocalDateTime endExclusive = endDate == null ? null : endDate.plusDays(1).atStartOfDay();
+
+var conditions = Wrappers.<DemoForm>lambdaQuery()
+  .like(!keyword.isBlank(), DemoForm::getName, keyword)
+  .ge(start != null, DemoForm::getCreatedAt, start)
+  .lt(endExclusive != null, DemoForm::getCreatedAt, endExclusive)
+  .orderByDesc(DemoForm::getCreatedAt)
+  .orderByDesc(DemoForm::getId);
+
+return MybatisPageHelper.<DemoForm>select(
+    PageQuery.of(query.getPage(), query.getSize()),
+    page -> mapper.selectPage(page, conditions))
+  .map(FormItemVo::from);`,
+    notes: ['本仓库 /api/forms 使用 MybatisPageHelper 和 MyBatis-Plus Wrapper 查询名称与 created_at 时间范围；多表查询把 Page<VO> 传给自定义 Mapper/XML，也复用相同分页执行器。', 'demo_form.created_at 是查询字段，schema.sql 和启动迁移都维护 (deleted, created_at, id) 联合索引；现有数据库无需重建表。'],
   },
   redis: {
     title: 'Redis 缓存与高可用',
@@ -148,7 +166,7 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     exercises: ['给表单导出增加 form:export 权限，并确保普通用户请求返回 403。', '解释用户、角色、权限三张关系如何查到一个权限码。'],
   },
   auth: {
-    files: ['backend/account-service/src/main/java/com/learning/cloud/controller/AuthController.java', 'backend/common/src/main/java/com/learning/cloud/JwtService.java', 'backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/resources/application.yml'],
+    files: ['backend/account-service/src/main/java/com/learning/cloud/controller/AuthController.java', 'backend/account-service/src/main/java/com/learning/cloud/service/impl/AccountAuthServiceImpl.java', 'backend/account-service/src/main/java/com/learning/cloud/config/AccountPasswordInitializer.java', 'backend/common/src/main/java/com/learning/cloud/JwtService.java', 'backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/resources/application.yml'],
     verify: ['POST /api/auth/login，body 用 {"username":"admin","password":"123456"}。', '把 data.accessToken 放进 Authorization: Bearer 请求 /api/users/me。', '用错误密码登录，预期 401。'],
     pitfalls: ['JWT 是签名令牌，不是加密的密码保险箱；不要把密码放进 Token。', '本项目 OAuth 流程是模拟授权，不是正式 OAuth2 身份服务。'],
     exercises: ['在 LoginDto 增加校验并观察错误输入的响应。', '追踪 JWT 从签发、请求头传递、过滤器验签到 SecurityContext 的路径。'],
@@ -173,7 +191,7 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
   },
   mysql: {
     files: ['backend/form-service/src/main/java/com/learning/cloud/controller/FormController.java', 'backend/form-service/src/main/java/com/learning/cloud/dto/FormSaveDto.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/FormServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/DemoForm.java', 'backend/form-service/src/main/java/com/learning/cloud/vo/FormItemVo.java', 'backend/account-service/src/main/resources/schema.sql'],
-    verify: ['POST /api/forms 新增一条记录，再在 HexHub 查询 demo_form。', 'GET /api/forms?page=1&size=5&keyword=第一条，检查 total 与 records。', 'PUT 修改、DELETE 删除后重新查询确认结果。'],
+    verify: ['POST /api/forms 新增一条记录，再在 HexHub 查询 demo_form。', 'GET /api/forms?page=1&size=5&keyword=第一条&startDate=2026-12-01&endDate=2026-12-31，检查时间范围和分页结果。', 'PUT 修改、DELETE 删除后重新查询确认结果。'],
     pitfalls: ['DTO 是请求格式，Entity 对应数据库，VO 是响应格式；不要混成一个万能对象。', '分页 size 有上限，避免一次读出全表。DDL 初始化脚本不是业务查询代码。'],
     exercises: ['添加一个状态字段并贯穿 schema、Entity、DTO、Service、VO。', '给列表增加状态筛选，并确保 SQL 条件仅在参数有值时生效。'],
   },

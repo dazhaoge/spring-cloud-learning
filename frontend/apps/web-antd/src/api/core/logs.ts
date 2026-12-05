@@ -14,6 +14,7 @@ export interface OperationLogPage {
   total: number;
   page: number;
   size: number;
+  totalPages: number;
 }
 
 export const getOperationLogsApi = (page: number, size: number, keyword = '') =>

@@ -28,19 +28,50 @@ const annotationRows = [
 ];
 
 const fileSteps = [
-  { path: 'backend/account-service/src/main/resources/schema.sql（当前仓库共享演示初始化）', role: '先设计表', code: `CREATE TABLE demo_form (\n  id BIGINT PRIMARY KEY AUTO_INCREMENT,\n  name VARCHAR(120) NOT NULL,\n  description TEXT,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP\n);`, why: '这是仓库当前演示表结构。设计新表时应按业务限制选择有界类型、非空/默认值、唯一约束和索引；本项目为了单机快速启动暂用共享初始化 SQL，生产按服务归属改成 form-service 自己的 Flyway/Liquibase migration。' },
+  { path: 'backend/common/src/main/java/com/learning/cloud/api/ApiResponse.java', role: '统一接口响应', code: `public record ApiResponse<T>(int code, T data, String message) { }
+
+// 所有服务对外都返回 code、data、message；
+// 成功 code=0，前端拦截器从 data 取业务内容。`, why: '公共响应契约让多个微服务和 Vben 前端使用同一协议；校验错误、未登录、无权限也返回相同字段。' },
+  { path: 'backend/common-web/src/main/java/com/learning/cloud/web/ApiResponseAdvice.java', role: '统一 HTTP 返回包装', code: `@ControllerAdvice
+public class ApiResponseAdvice implements ResponseBodyAdvice<Object> {
+  public Object beforeBodyWrite(Object body, ...) {
+    if (body instanceof ApiResponse<?>) return body;
+    return ApiResponse.success(body);
+  }
+}`, why: 'account-service 和 form-service 依赖同一份 MVC 包装，避免每个微服务复制 Advice；Gateway 使用 WebFlux，不依赖 common-web。' },
+  { path: 'backend/mybatis-support/src/main/java/com/learning/cloud/mybatis/MybatisPageHelper.java', role: '统一分页执行', code: `PageQuery request = PageQuery.of(page, size);
+return MybatisPageHelper.select(request,
+    current -> mapper.selectPage(current, conditions))
+    .map(FormItemVo::from);
+
+// 多表查询模式示意：自定义 Mapper + XML 定义 selectSummaryPage
+return MybatisPageHelper.select(request,
+    current -> mapper.selectSummaryPage(current, filters));`, why: '封装统一规范输入、调用 Mapper 和组装分页输出。Wrapper/XML 仍由业务负责表达具体查询，因此简单条件查询和复杂多表查询都能复用。' },
+  { path: 'backend/common/src/main/java/com/learning/cloud/api/PageResult.java', role: '统一分页结构', code: `public record PageResult<T>(List<T> items, long total, int page, int size, long totalPages) { }
+
+return PageResult.of(items, total, page, size);`, why: '所有服务统一使用从 1 开始的 page、每页条数 size、结果 items、总数 total 和总页数 totalPages。' },
+  { path: 'backend/account-service/src/main/resources/schema.sql（当前仓库共享演示初始化）', role: '先设计表', code: `CREATE TABLE demo_form (\n  id BIGINT PRIMARY KEY AUTO_INCREMENT,\n  name VARCHAR(120) NOT NULL,\n  description TEXT,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  deleted TINYINT NOT NULL DEFAULT 0,\n  KEY idx_demo_form_deleted_id (deleted, id),\n  KEY idx_demo_form_deleted_created_id (deleted, created_at, id)\n);`, why: '这是仓库当前演示表结构。设计新表时应按业务限制选择有界类型、非空/默认值、唯一约束和索引；本项目为了单机快速启动暂用共享初始化 SQL，生产按服务归属改成 form-service 自己的 Flyway/Liquibase migration。' },
+  { path: 'backend/form-service/src/main/java/com/learning/cloud/dto/FormPageQueryDto.java', role: '绑定筛选条件', code: `public class FormPageQueryDto {
+  private int page = 1;
+  private int size = 10;
+  private String keyword;
+  @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+  private LocalDate startDate;
+  @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+  private LocalDate endDate;
+}`, why: '查询 DTO 除分页外还包含名称和创建时间范围；Controller 通过 @ModelAttribute 从 URL 参数绑定，Service 再按条件构造查询。' },
   { path: 'backend/form-service/src/main/java/com/learning/cloud/dto/FormSaveDto.java', role: '定义输入', code: `public record FormSaveDto(\n    @NotBlank @Size(max = 120) String name,\n    String description) {}`, why: 'DTO 是用户提交的内容，校验输入，不把 Entity 直接暴露给 HTTP。' },
   { path: 'backend/form-service/src/main/java/com/learning/cloud/controller/FormController.java', role: '定义 HTTP 接口', code: `@PostMapping\n@PreAuthorize("hasAuthority('form:create')")\npublic Map<String, Object> create(\n    @Valid @RequestBody FormSaveDto request) {\n  return Map.of("ok", forms.createForm(request) > 0);\n}`, why: 'Controller 负责 URL、HTTP、权限、DTO/VO 转换和调用 Service。' },
-  { path: 'backend/form-service/src/main/java/com/learning/cloud/service/FormService.java', role: '声明业务能力', code: `public interface FormService {\n  long createForm(FormSaveDto request);\n  PageVo<FormItemVo> pageForms(FormPageQueryDto query);\n}`, why: '接口说明业务层能做什么，Controller 只依赖这个契约。' },
+  { path: 'backend/form-service/src/main/java/com/learning/cloud/service/FormService.java', role: '声明业务能力', code: `public interface FormService {\n  long createForm(FormSaveDto request);\n  PageResult<FormItemVo> pageForms(FormPageQueryDto query);\n}`, why: '接口说明业务层能做什么，Controller 只依赖这个契约。' },
   { path: 'backend/form-service/src/main/java/com/learning/cloud/service/impl/FormServiceImpl.java', role: '实现业务规则', code: `@Service\npublic class FormServiceImpl implements FormService {\n  private final DemoFormMapper mapper;\n  public FormServiceImpl(DemoFormMapper mapper) {\n    this.mapper = mapper;\n  }\n\n  @Override @Transactional\n  public long createForm(FormSaveDto request) {\n    DemoForm row = new DemoForm();\n    row.setName(request.name().trim());\n    row.setDescription(request.description() == null\n        ? "" : request.description());\n    mapper.insert(row);\n    return row.getId();\n  }\n}`, why: '把 DTO 转成 Entity，执行业务规则，再调用 Mapper；写操作事务在这一层。' },
-  { path: 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', role: '操作数据库', code: `public interface DemoFormMapper\n    extends BaseMapper<DemoForm> {\n  // insert、selectById、updateById、deleteById\n  // 已由 MyBatis-Plus 提供。\n}`, why: 'Mapper 负责持久化；简单 CRUD 不必重复手写 SQL。' },
-  { path: 'backend/form-service/src/main/java/com/learning/cloud/entity/DemoForm.java', role: '映射数据库行', code: `@TableName("demo_form")\npublic class DemoForm {\n  @TableId(type = IdType.AUTO)\n  private Long id;\n  private String name;\n  private String description;\n  @TableField("created_at")\n  private LocalDateTime createdAt;\n  // getter / setter\n}`, why: 'Entity 的字段与数据库列对应；不要把密码、内部状态等不该返回的列直接作为响应。' },
+  { path: 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', role: '操作数据库', code: `public interface DemoFormMapper\n    extends BaseMapper<DemoForm> {\n  // insert、selectById、updateById、deleteById\n  // deleteById 根据 @TableLogic 将 deleted 设为 1。\n}`, why: 'Mapper 负责持久化；简单 CRUD 不必重复手写 SQL。' },
+  { path: 'backend/form-service/src/main/java/com/learning/cloud/entity/DemoForm.java', role: '映射数据库行', code: `@TableName("demo_form")\npublic class DemoForm {\n  @TableId(type = IdType.AUTO)\n  private Long id;\n  private String name;\n  private String description;\n  @TableField("created_at")\n  private LocalDateTime createdAt;\n  @TableLogic(value = "0", delval = "1")\n  private Integer deleted;\n  // getter / setter\n}`, why: 'Entity 的字段与数据库列对应；不要把密码、内部状态等不该返回的列直接作为响应。' },
   { path: 'backend/form-service/src/main/java/com/learning/cloud/vo/FormItemVo.java', role: '定义输出', code: `public record FormItemVo(\n    Long id, String name, String description,\n    LocalDateTime createdAt) {\n  public static FormItemVo from(DemoForm row) {\n    return new FormItemVo(row.getId(), row.getName(),\n        row.getDescription(), row.getCreatedAt());\n  }\n}`, why: 'VO 是专门给调用方看的响应字段；用 from 显式决定返回哪些信息。' },
 ];
 
-const structure = `backend/\n├─ common/              公共能力：JWT 工具\n├─ gateway-service/     唯一 API 入口、转发路由\n├─ account-service/     登录、用户、菜单、RBAC\n└─ form-service/        CRUD、秒杀、演示业务\n   └─ src/main/\n      ├─ java/com/learning/cloud/\n      │  ├─ controller/  HTTP 路由和权限\n      │  ├─ dto/         请求格式和校验\n      │  ├─ service/     业务接口\n      │  ├─ service/impl/业务实现\n      │  ├─ mapper/      MyBatis 数据访问\n      │  ├─ entity/      数据库表映射\n      │  ├─ vo/          HTTP 响应格式\n      │  ├─ client/      OpenFeign 远程客户端\n      │  └─ config/      Spring 基础设施配置\n      └─ resources/\n         ├─ application.yml  端口、数据源、Nacos 等\n         └─ schema.sql       表结构和演示数据`;
+const structure = `backend/\n├─ common/              API 响应/分页契约与 JWT 工具\n├─ common-web/          Spring MVC 统一响应/异常处理\n├─ mybatis-support/     MyBatis-Plus 通用分页执行器\n├─ gateway-service/     唯一 API 入口、转发路由\n├─ account-service/     登录、用户、菜单、RBAC\n└─ form-service/        CRUD、秒杀、演示业务\n   └─ src/main/\n      ├─ java/com/learning/cloud/\n      │  ├─ controller/  HTTP 路由和权限\n      │  ├─ dto/         请求格式和校验\n      │  ├─ service/     业务接口\n      │  ├─ service/impl/业务实现\n      │  ├─ mapper/      MyBatis 数据访问\n      │  ├─ entity/      数据库表映射\n      │  ├─ vo/          HTTP 响应格式\n      │  ├─ client/      OpenFeign 远程客户端\n      │  └─ config/      Spring 基础设施配置\n      └─ resources/\n         ├─ application.yml  端口、数据源、Nacos 等\n         └─ schema.sql       表结构和演示数据`;
 
-const apiFlow = `POST /api/forms\n  └─ Gateway :8081 按 Path 转发给 form-service :8083\n       └─ FormController.create(@RequestBody FormSaveDto)\n            └─ FormService.createForm(dto)\n                 ├─ DTO → DemoForm Entity\n                 ├─ DemoFormMapper.insert(entity)\n                 └─ MySQL demo_form\n       ← 返回 ok=true JSON`;
+const apiFlow = `POST /api/forms\n  └─ Gateway :8081 按 Path 转发给 form-service :8083\n       └─ FormController.create(@RequestBody FormSaveDto)\n            └─ FormService.createForm(dto)\n                 ├─ DTO → DemoForm Entity\n                 ├─ DemoFormMapper.insert(entity)\n                 └─ MySQL demo_form\n       ← 返回 { code: 0, data: { ok: true }, message: "OK" }`;
 
 const startupFiles = [
   { path: 'backend/form-service/src/main/java/com/learning/cloud/FormServiceApplication.java', label: '服务启动类', code: `@SpringBootApplication\n@EnableFeignClients\n@MapperScan("com.learning.cloud.mapper")\npublic class FormServiceApplication {\n  public static void main(String[] args) {\n    SpringApplication.run(FormServiceApplication.class, args);\n  }\n}`, explain: 'main 是 Java 入口；SpringApplication 创建容器。组件扫描找到 @Service/@RestController；MapperScan 让 MyBatis 创建 Mapper 代理；EnableFeignClients 扫描远程客户端。' },
@@ -52,7 +83,7 @@ const javaWords = [
   { word: 'package / import', text: 'package 声明类属于哪个命名空间，通常与目录一致；import 让文件能使用其他包里的类型。' },
   { word: 'class / interface', text: 'class 是对象类型和实现代码；interface 先定义能力契约，具体 class 用 implements 实现。FormController 依赖 FormService 接口。' },
   { word: '构造器注入', text: '形如 FormServiceImpl(DemoFormMapper mapper) 的同名构造方法；Spring 自动把已注册的 Mapper 传进来。不要在业务代码里手动 new Mapper。' },
-  { word: '类型 / 泛型', text: 'String 是文本，Long 是较大的整数，boolean 是真假；List<FormItemVo> 表示一组 VO，PageVo<T> 中的 T 表示可复用的元素类型。' },
+  { word: '类型 / 泛型', text: 'String 是文本，Long 是较大的整数，boolean 是真假；List<FormItemVo> 表示一组 VO，PageResult<T> 中的 T 表示可复用的元素类型。' },
   { word: 'record', text: 'Java record 用较少代码定义主要用于传数据的不可变类型；项目 DTO/VO 常用它。' },
   { word: 'return / exception', text: 'return 把结果交给调用方；异常表示当前流程无法正常完成。输入问题用校验，业务层不要静默吞掉数据库异常。' },
 ];

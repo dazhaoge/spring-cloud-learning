@@ -15,6 +15,7 @@ export interface UserPage {
   total: number;
   page: number;
   size: number;
+  totalPages: number;
 }
 
 /**

@@ -129,15 +129,16 @@ HTTP JSON ← Controller ← VO 响应对象 ← Service  ← Entity ← MySQL
 
 ## 6. 登录、JWT、OAuth2 模拟和 RBAC
 
-演示账号均为 `123456` 密码：`admin`、`vben`、`jack`。入口为 `account-service/controller/AuthController.java`。这里的统一认证授权流程是教学用模拟，不是真正接入第三方身份提供商。
+演示账号均为 `123456` 密码：`admin`、`vben`、`jack`。首次启动时 `AccountPasswordInitializer` 将初始密码用 BCrypt 哈希后写入 `demo_user.password_hash`；数据库不保存明文。入口为 `account-service/controller/AuthController.java`。这里的统一认证授权流程是教学用模拟，不是真正接入第三方身份提供商。
 
 JWT 阅读顺序：
 
-1. `AuthController.login`：验证演示账号，调用公共模块签发令牌。
-2. `backend/common/.../JwtService.java`：签发和验签，关注 subject 和过期时间。
-3. `account-service/security/JwtAuthFilter.java`：读取 `Authorization: Bearer ...`，验签后识别用户。
-4. `RbacServiceImpl`：通过 Mapper 读取用户角色与权限码。
-5. `SecurityConfig` 与 Controller 的 `@PreAuthorize`：请求必须登录，还必须拥有接口所需权限。
+1. `AuthController.login`：接收登录请求并委托 `AccountAuthService`，通过后才签发令牌。
+2. `AccountAuthServiceImpl`：从 Mapper 读取用户的密码哈希，用 `PasswordEncoder.matches(请求密码, 数据库哈希)` 校验。BCrypt 是单向哈希，不是可解密的加密；不能用 `==` 比较，也不应自行解密。
+3. `AccountPasswordInitializer`：为已有但尚未设置哈希的学习账号生成 BCrypt 哈希；已设置哈希的账号不会在重启时被覆盖。首次演示密码为 `123456`。
+4. `backend/common/.../JwtService.java`：签发和验签，关注 subject 和过期时间。
+5. `account-service/security/JwtAuthFilter.java`：读取 `Authorization: Bearer ...`，验签后识别用户。
+6. `RbacServiceImpl`：通过 Mapper 读取用户角色与权限码；`SecurityConfig` 和 Controller 的 `@PreAuthorize` 进一步检查接口权限。
 
 RBAC 表关系为 `demo_user → sys_user_role → sys_role → sys_role_permission → sys_permission`。菜单可见性不是安全边界；服务端的 `@PreAuthorize` 才是最终授权检查。`admin` 管理 RBAC；普通账号不能靠浏览器改按钮来提升权限。
 

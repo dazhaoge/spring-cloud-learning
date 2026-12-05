@@ -17,6 +17,10 @@ interface WebAntdPreferencesExtension {
  * !!! 更改配置后请清空缓存，否则可能不生效
  */
 export const overridesPreferences = defineOverridesPreferences({
+  widget: {
+    languageToggle: false,
+    timezone: false,
+  },
   // overrides
   app: {
     accessMode: 'backend',
@@ -54,6 +58,7 @@ export const preferencesExtension =
           },
         ],
       },
+
       {
         component: 'number',
         componentProps: {
