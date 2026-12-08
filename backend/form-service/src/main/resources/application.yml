@@ -4,6 +4,11 @@ app:
   jwt:
     secret: ${APP_JWT_SECRET:local-learning-only-change-this-secret}
   internal-token: ${APP_INTERNAL_TOKEN:local-internal-token}
+  elasticsearch:
+    enabled: ${ELASTICSEARCH_ENABLED:false}
+    url: ${ELASTICSEARCH_URL:http://localhost:9200}
+  wallet:
+    outbox-delay-ms: ${WALLET_OUTBOX_DELAY_MS:1000}
 spring:
   application:
     name: form-service

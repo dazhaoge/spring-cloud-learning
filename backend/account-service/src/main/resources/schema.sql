@@ -13,6 +13,63 @@ CREATE TABLE IF NOT EXISTS demo_form (
   KEY idx_demo_form_deleted_id (deleted, id),
   KEY idx_demo_form_deleted_created_id (deleted, created_at, id)
 );
+
+-- 钱包交易教程：余额、两条分录和 Outbox 必须在同一个 MySQL 事务中提交。
+CREATE TABLE IF NOT EXISTS wallet_account (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  account_no VARCHAR(40) NOT NULL UNIQUE,
+  display_name VARCHAR(100) NOT NULL,
+  balance DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
+  version BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_wallet_balance_non_negative CHECK (balance >= 0)
+);
+INSERT IGNORE INTO wallet_account (account_no, display_name, balance) VALUES
+  ('DEMO-1001', '演示账户 A', 1000.00),
+  ('DEMO-1002', '演示账户 B', 500.00);
+
+CREATE TABLE IF NOT EXISTS wallet_transfer (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  idempotency_key VARCHAR(100) NOT NULL UNIQUE,
+  request_hash CHAR(64) NOT NULL,
+  from_account VARCHAR(40) NOT NULL,
+  to_account VARCHAR(40) NOT NULL,
+  amount DECIMAL(19, 2) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_wallet_transfer_created (created_at, id)
+);
+CREATE TABLE IF NOT EXISTS wallet_ledger (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  transfer_id BIGINT NOT NULL,
+  account_no VARCHAR(40) NOT NULL,
+  entry_type VARCHAR(10) NOT NULL,
+  amount DECIMAL(19, 2) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_wallet_ledger_transfer_account (transfer_id, account_no),
+  KEY idx_wallet_ledger_account_created (account_no, created_at, id)
+);
+CREATE TABLE IF NOT EXISTS wallet_outbox (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  event_id CHAR(36) NOT NULL UNIQUE,
+  transfer_id BIGINT NOT NULL UNIQUE,
+  payload JSON NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  attempts INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_wallet_outbox_status_created (status, created_at, id)
+);
+CREATE TABLE IF NOT EXISTS wallet_balance_projection (
+  account_no VARCHAR(40) PRIMARY KEY,
+  balance DECIMAL(19, 2) NOT NULL,
+  version BIGINT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS wallet_processed_event (
+  event_id CHAR(36) PRIMARY KEY,
+  processed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS demo_user (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(80) NOT NULL UNIQUE,

@@ -30,7 +30,12 @@ public class MenuController {
         lesson("LearningRedis", "redis", "Redis 缓存与高可用", "/learning/module", "lucide:layers"),
         lesson("LearningSeckill", "seckill", "秒杀完整示例", "/learning/module", "lucide:zap"),
         lesson("LearningMq", "mq", "消息队列", "/learning/module", "lucide:mail"),
+        lesson("LearningTransactions", "transactions", "资金交易与最终一致性", "/learning/module", "lucide:arrow-left-right"),
+        lesson("LearningCacheDefense", "cache-defense", "缓存穿透、击穿与雪崩", "/learning/module", "lucide:shield-alert"),
+        lesson("LearningElasticsearch", "elasticsearch", "Elasticsearch 搜索优化", "/learning/module", "lucide:search"),
+        lesson("LearningJvm", "jvm", "JVM 调优与 Full GC 排查", "/learning/module", "lucide:activity"),
         lesson("LearningLogging", "logging", "日志与链路追踪", "/learning/module", "lucide:scroll-text"),
+        lesson("LearningAiRag", "ai-rag", "AI 对话与 RAG 后端", "/learning/module", "lucide:brain-circuit"),
         lesson("LearningDeploy", "deploy", "Nginx、Docker 与 Kubernetes", "/learning/module", "lucide:container"));
     Map<String, Object> learning = Map.of("name", "LearningRoute", "path", "/learning", "children", lessons,
         "meta", Map.of("title", "后端学习路线", "icon", "lucide:book-open", "order", 1));
@@ -40,6 +45,14 @@ public class MenuController {
         "component", "/users/index", "meta", Map.of("title", "用户与个人资料", "icon", "lucide:users")));
     if (permissions.contains("form:read")) examples.add(Map.of("name", "DemoForms", "path", "forms",
         "component", "/forms/index", "meta", Map.of("title", "分页 CRUD", "icon", "lucide:table")));
+    if (permissions.contains("ai:chat")) {
+      examples.add(Map.of("name", "AiChat", "path", "ai-chat", "component", "/ai/chat",
+          "meta", Map.of("title", "AI 对话与 RAG", "icon", "lucide:bot")));
+    }
+    if (permissions.contains("knowledge:read")) {
+      examples.add(Map.of("name", "KnowledgeBase", "path", "knowledge", "component", "/ai/knowledge",
+          "meta", Map.of("title", "Dify 知识库", "icon", "lucide:library-big")));
+    }
     if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacAdmin", "path", "rbac",
         "component", "/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
     if (examples.isEmpty()) return List.of(learning);

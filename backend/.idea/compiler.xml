@@ -6,19 +6,27 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="account-service" />
         <module name="learning-common" />
-        <module name="form-service" />
         <module name="gateway-service" />
+        <module name="knowledge-service" />
+        <module name="common-web" />
+        <module name="mybatis-support" />
+        <module name="account-service" />
+        <module name="form-service" />
+        <module name="ai-service" />
       </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="account-service" options="-parameters" />
+      <module name="ai-service" options="-parameters" />
+      <module name="common-web" options="-parameters" />
       <module name="form-service" options="-parameters" />
       <module name="gateway-service" options="-parameters" />
+      <module name="knowledge-service" options="-parameters" />
       <module name="learning-common" options="-parameters" />
+      <module name="mybatis-support" options="-parameters" />
       <module name="spring-cloud-learning" options="" />
     </option>
   </component>

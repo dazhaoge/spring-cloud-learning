@@ -13,6 +13,8 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./backend/account-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+      - ./backend/ai-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/002-ai-schema.sql:ro
+      - ./backend/knowledge-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/003-knowledge-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 5s
@@ -69,6 +71,8 @@ services:
       SPRING_DATASOURCE_USERNAME: learning
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
       SPRING_PROFILES_ACTIVE: sentinel
+      ELASTICSEARCH_ENABLED: ${ELASTICSEARCH_ENABLED:-false}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
       APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
       APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
     depends_on:
@@ -80,6 +84,111 @@ services:
         condition: service_healthy
       account-service:
         condition: service_started
+    restart: unless-stopped
+  ai-service:
+    build:
+      context: ./backend
+      dockerfile: ai-service/Dockerfile
+    environment:
+      SERVER_PORT: 8084
+      NACOS_ADDR: nacos:8848
+      SPRING_PROFILES_ACTIVE: sentinel
+      REDIS_SENTINEL_MASTER: seckill-master
+      REDIS_SENTINEL_NODES: redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: learning
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
+      APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
+      DIFY_BASE_URL: ${DIFY_BASE_URL:-http://host.docker.internal/v1}
+      DIFY_CONNECT_TIMEOUT: ${DIFY_CONNECT_TIMEOUT:-5s}
+      DIFY_CHAT_API_KEY: ${DIFY_CHAT_API_KEY:-}
+      DIFY_KNOWLEDGE_API_KEY: ${DIFY_KNOWLEDGE_API_KEY:-}
+      DIFY_DATASET_IDS: ${DIFY_DATASET_IDS:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      WEB_SEARCH_BASE_URL: ${WEB_SEARCH_BASE_URL:-https://api.tavily.com}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      account-service:
+        condition: service_started
+      nacos:
+        condition: service_started
+      redis-sentinel-1:
+        condition: service_started
+      redis-sentinel-2:
+        condition: service_started
+      redis-sentinel-3:
+        condition: service_started
+    restart: unless-stopped
+  knowledge-service:
+    build:
+      context: ./backend
+      dockerfile: knowledge-service/Dockerfile
+    environment:
+      SERVER_PORT: 8085
+      NACOS_ADDR: nacos:8848
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: learning
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
+      APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
+      DIFY_BASE_URL: ${DIFY_BASE_URL:-http://host.docker.internal/v1}
+      DIFY_CHAT_API_KEY: ${DIFY_CHAT_API_KEY:-}
+      DIFY_KNOWLEDGE_API_KEY: ${DIFY_KNOWLEDGE_API_KEY:-}
+      DIFY_DATASET_IDS: ${DIFY_DATASET_IDS:-}
+      DIFY_DATASET_NAMES: ${DIFY_DATASET_NAMES:-}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: learning
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-learning_pass}
+      APP_KNOWLEDGE_UPLOAD_DIR: /app/knowledge-uploads
+      APP_KNOWLEDGE_MAX_FILE_SIZE: ${APP_KNOWLEDGE_MAX_FILE_SIZE:-52428800}
+      APP_KNOWLEDGE_OCR_URL: http://ocr-service:8086
+      APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:-10485760}
+      WEIBO_PROVIDER: ${WEIBO_PROVIDER:-official-cli}
+      WEIBO_CLI_NODE: node
+      WEIBO_CLI_SCRIPT: /usr/local/lib/node_modules/@weibo-ai/weibo-cli/dist/index.js
+      WEIBO_CLI_TOKEN: ${WEIBO_CLI_TOKEN:-}
+      WEIBO_CLI_REFRESH_TOKEN: ${WEIBO_CLI_REFRESH_TOKEN:-}
+      WEIBO_CLI_GROUP: ${WEIBO_CLI_GROUP:-statuses}
+      WEIBO_CLI_ACTION: ${WEIBO_CLI_ACTION:-user_timeline/other}
+      WEIBO_CLI_PAGE_SIZE: ${WEIBO_CLI_PAGE_SIZE:-20}
+      WEIBO_TARGET_USER_ID: ${WEIBO_TARGET_USER_ID:-}
+      WEIBO_API_URL: ${WEIBO_API_URL:-}
+      WEIBO_ACCESS_TOKEN: ${WEIBO_ACCESS_TOKEN:-}
+      WEIBO_DATASET_ID: ${WEIBO_DATASET_ID:-}
+      WEIBO_SYNC_CRON: ${WEIBO_SYNC_CRON:-0 0 3 1 * *}
+      WEIBO_MAX_PAGES: ${WEIBO_MAX_PAGES:-100}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      account-service:
+        condition: service_started
+      nacos:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      ocr-service:
+        condition: service_healthy
+    volumes:
+      - knowledge_data:/app/knowledge-uploads
+    restart: unless-stopped
+  ocr-service:
+    build:
+      context: ./backend/ocr-service
+      dockerfile: Dockerfile
+    environment:
+      OCR_MAX_BYTES: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:-10485760}
+      OCR_MAX_PIXELS: ${APP_KNOWLEDGE_OCR_MAX_PIXELS:-20000000}
+      OCR_LANGUAGES: ${APP_KNOWLEDGE_OCR_LANGUAGES:-chi_sim+eng}
+    ports:
+      - "127.0.0.1:8086:8086"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
   gateway-service:
     build:
@@ -97,6 +206,10 @@ services:
       account-service:
         condition: service_started
       form-service:
+        condition: service_started
+      ai-service:
+        condition: service_started
+      knowledge-service:
         condition: service_started
     restart: unless-stopped
   rabbitmq:
@@ -165,8 +278,28 @@ services:
       - redis-replica
     ports: ["26381:26379"]
     restart: unless-stopped
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+    container_name: spring-learning-elasticsearch
+    profiles: ["search"]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
 volumes:
   mysql_data:
   redis_data:
   avatar_data:
+  knowledge_data:
   rabbitmq_data:
+  elasticsearch_data:

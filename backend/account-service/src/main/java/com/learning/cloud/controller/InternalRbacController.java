@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** 仅供表单服务 OpenFeign 调用；Gateway 不转发 /internal/** 路径。 */
+/** 仅供业务服务通过 OpenFeign 查询实时权限；Gateway 不转发 /internal/** 路径。 */
 @RestController
 @RequestMapping("/internal/rbac")
 public class InternalRbacController {

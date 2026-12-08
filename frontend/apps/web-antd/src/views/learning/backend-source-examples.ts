@@ -12,7 +12,7 @@ import accountApplication from '../../../../../../backend/account-service/src/ma
 import schemaSql from '../../../../../../backend/account-service/src/main/resources/schema.sql?raw';
 import jwtService from '../../../../../../backend/common/src/main/java/com/learning/cloud/JwtService.java?raw';
 import formDockerfile from '../../../../../../backend/form-service/Dockerfile?raw';
-import accountRbacClient from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/client/AccountRbacClient.java?raw';
+import accountRbacClient from '../../../../../../backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java?raw';
 import rabbitMqConfig from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java?raw';
 import seckillActivityInitializer from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java?raw';
 import formController from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/controller/FormController.java?raw';
@@ -35,6 +35,20 @@ import formApplicationConfig from '../../../../../../backend/form-service/src/ma
 import gatewayDockerfile from '../../../../../../backend/gateway-service/Dockerfile?raw';
 import gatewayApplication from '../../../../../../backend/gateway-service/src/main/java/com/learning/cloud/GatewayServiceApplication.java?raw';
 import gatewayApplicationConfig from '../../../../../../backend/gateway-service/src/main/resources/application.yml?raw';
+import aiChatController from '../../../../../../backend/ai-service/src/main/java/com/learning/cloud/controller/AiChatController.java?raw';
+import aiChatService from '../../../../../../backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java?raw';
+import aiChatSourceVo from '../../../../../../backend/ai-service/src/main/java/com/learning/cloud/vo/ChatSourceVo.java?raw';
+import ragContextService from '../../../../../../backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java?raw';
+import aiApplicationConfig from '../../../../../../backend/ai-service/src/main/resources/application.yml?raw';
+import aiSchema from '../../../../../../backend/ai-service/src/main/resources/schema.sql?raw';
+import knowledgeController from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java?raw';
+import knowledgeIngestionService from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java?raw';
+import knowledgeMaintenanceService from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java?raw';
+import difyKnowledgeClient from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/service/DifyKnowledgeClient.java?raw';
+import knowledgeQueueConfig from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/config/KnowledgeQueueConfig.java?raw';
+import knowledgeApplication from '../../../../../../backend/knowledge-service/src/main/java/com/learning/cloud/KnowledgeServiceApplication.java?raw';
+import knowledgeApplicationConfig from '../../../../../../backend/knowledge-service/src/main/resources/application.yml?raw';
+import knowledgeSchema from '../../../../../../backend/knowledge-service/src/main/resources/schema.sql?raw';
 import learningModule from './module.vue?raw';
 import projectReadme from '../../../../../../README.md?raw';
 
@@ -52,7 +66,7 @@ export const backendSourceCode: Readonly<Record<string, string>> = {
   'backend/account-service/src/main/resources/schema.sql': schemaSql,
   'backend/common/src/main/java/com/learning/cloud/JwtService.java': jwtService,
   'backend/form-service/Dockerfile': formDockerfile,
-  'backend/form-service/src/main/java/com/learning/cloud/client/AccountRbacClient.java': accountRbacClient,
+  'backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java': accountRbacClient,
   'backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java': rabbitMqConfig,
   'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java': seckillActivityInitializer,
   'backend/form-service/src/main/java/com/learning/cloud/controller/FormController.java': formController,
@@ -75,6 +89,20 @@ export const backendSourceCode: Readonly<Record<string, string>> = {
   'backend/gateway-service/Dockerfile': gatewayDockerfile,
   'backend/gateway-service/src/main/java/com/learning/cloud/GatewayServiceApplication.java': gatewayApplication,
   'backend/gateway-service/src/main/resources/application.yml': gatewayApplicationConfig,
+  'backend/ai-service/src/main/java/com/learning/cloud/controller/AiChatController.java': aiChatController,
+  'backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java': aiChatService,
+  'backend/ai-service/src/main/java/com/learning/cloud/vo/ChatSourceVo.java': aiChatSourceVo,
+  'backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java': ragContextService,
+  'backend/ai-service/src/main/resources/application.yml': aiApplicationConfig,
+  'backend/ai-service/src/main/resources/schema.sql': aiSchema,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java': knowledgeController,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java': knowledgeIngestionService,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java': knowledgeMaintenanceService,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/service/DifyKnowledgeClient.java': difyKnowledgeClient,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/config/KnowledgeQueueConfig.java': knowledgeQueueConfig,
+  'backend/knowledge-service/src/main/java/com/learning/cloud/KnowledgeServiceApplication.java': knowledgeApplication,
+  'backend/knowledge-service/src/main/resources/application.yml': knowledgeApplicationConfig,
+  'backend/knowledge-service/src/main/resources/schema.sql': knowledgeSchema,
   'frontend/apps/web-antd/src/views/learning/module.vue': learningModule,
   'README.md': projectReadme,
 };

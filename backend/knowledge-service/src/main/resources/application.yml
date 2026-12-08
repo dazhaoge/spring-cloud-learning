@@ -1,0 +1,71 @@
+server:
+  port: ${SERVER_PORT:8085}
+spring:
+  application:
+    name: knowledge-service
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  servlet:
+    multipart:
+      max-file-size: ${APP_KNOWLEDGE_MAX_FILE_SIZE:52428800}B
+      max-request-size: ${APP_KNOWLEDGE_MAX_FILE_SIZE:52428800}B
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/learning_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:learning}
+    password: ${SPRING_DATASOURCE_PASSWORD:learning_pass}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+      config:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        enabled: ${NACOS_CONFIG_ENABLED:false}
+        file-extension: yaml
+  config:
+    import: optional:nacos:knowledge-service.yaml
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:learning}
+    password: ${RABBITMQ_PASSWORD:learning_pass}
+    listener:
+      simple:
+        default-requeue-rejected: false
+app:
+  internal-token: ${APP_INTERNAL_TOKEN:local-internal-token}
+  dify:
+    base-url: ${DIFY_BASE_URL:http://localhost/v1}
+    chat-api-key: ${DIFY_CHAT_API_KEY:}
+    knowledge-api-key: ${DIFY_KNOWLEDGE_API_KEY:}
+    dataset-ids: ${DIFY_DATASET_IDS:}
+    dataset-names: ${DIFY_DATASET_NAMES:}
+  knowledge:
+    upload-dir: ${APP_KNOWLEDGE_UPLOAD_DIR:./data/knowledge-uploads}
+    max-file-size: ${APP_KNOWLEDGE_MAX_FILE_SIZE:52428800}
+    ocr-url: ${APP_KNOWLEDGE_OCR_URL:http://localhost:8086}
+    ocr-max-image-size: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:10485760}
+  weibo:
+    provider: ${WEIBO_PROVIDER:official-cli}
+    api-url: ${WEIBO_API_URL:}
+    access-token: ${WEIBO_ACCESS_TOKEN:}
+    cli-node: ${WEIBO_CLI_NODE:node}
+    cli-script: ${WEIBO_CLI_SCRIPT:}
+    cli-token: ${WEIBO_CLI_TOKEN:}
+    cli-refresh-token: ${WEIBO_CLI_REFRESH_TOKEN:}
+    cli-group: ${WEIBO_CLI_GROUP:statuses}
+    cli-action: ${WEIBO_CLI_ACTION:user_timeline/other}
+    cli-page-size: ${WEIBO_CLI_PAGE_SIZE:20}
+    target-user-id: ${WEIBO_TARGET_USER_ID:}
+    dataset-id: ${WEIBO_DATASET_ID:}
+    sync-cron: ${WEIBO_SYNC_CRON:0 0 3 1 * *}
+    max-pages: ${WEIBO_MAX_PAGES:100}
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

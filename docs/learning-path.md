@@ -15,6 +15,7 @@
 7. **Redis**：连接配置、key、TTL、持久化基础。
 8. **秒杀**：Lua 原子扣库存、一人一单、MySQL 唯一约束和失败补偿。
 9. **消息、日志与部署**：理解 ACK、幂等、追踪 ID、Compose、Nginx、Kubernetes 入门。
+10. **AI 对话与 RAG**：先读 [`ai-rag-stage-1.md`](ai-rag-stage-1.md) 建立 Dify/Gateway/SSE 基础，再读 [`ai-rag-stage-2.md`](ai-rag-stage-2.md) 学异步资料导入、RabbitMQ、来源去重、检索兜底、上下文窗口和微博保留策略。
 
 ## 每课学习循环
 

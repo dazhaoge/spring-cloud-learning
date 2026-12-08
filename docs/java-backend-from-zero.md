@@ -43,8 +43,8 @@
 从项目根目录的 PowerShell 运行：
 
 ```powershell
-docker compose up -d mysql nacos redis
-docker compose ps
+docker compose --env-file backend/.env up -d mysql nacos redis
+docker compose --env-file backend/.env ps
 ```
 
 等待 MySQL 状态变为 `healthy`。使用 IDEA 的 Maven 面板刷新 Maven 项目依赖。项目中的默认本机连接参数为：MySQL 数据库 `learning_platform`、用户名 `learning`、密码 `learning_pass`；Redis `localhost:6379`；Nacos `localhost:8848`。不要把这些本机演示密码用于公网环境。
@@ -67,7 +67,7 @@ Invoke-RestMethod http://localhost:8081/actuator/health
 
 1. IDEA Build 输出：Java 编译错误通常会指出文件名和行号。
 2. Run 控制台最早出现的 `Caused by`：常见是端口冲突、MySQL 未启动、表不存在、Nacos/Redis 地址不对。
-3. `docker compose ps`：确认 MySQL、Nacos、Redis 仍在运行。
+3. `docker compose --env-file backend/.env ps`：确认 MySQL、Nacos、Redis 仍在运行。
 4. 用 `Get-NetTCPConnection -State Listen -LocalPort 8081,8082,8083,3306,6379,8848` 检查端口占用。
 5. 不要只看最后一行异常；向上找到第一个根因。
 
@@ -170,7 +170,7 @@ Nacos 提供服务注册发现和配置中心。账号、表单、Gateway 的 `a
 
 ### OpenFeign
 
-读 `backend/form-service/src/main/java/com/learning/cloud/client/AccountRbacClient.java`。接口上 `@FeignClient(name = "account-service")` 使用 Nacos 服务名；方法上的 `@GetMapping` 和 `@RequestParam` 描述远端 HTTP 合约。调用链是 `FormJwtAuthFilter → AccountRbacClient → account-service 内部接口`。
+读 `backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java`。接口上 `@FeignClient(name = "account-service")` 使用 Nacos 服务名；方法上的 `@GetMapping` 和 `@RequestParam` 描述远端 HTTP 合约。调用链是 `FormJwtAuthFilter → AccountRbacClient → account-service 内部接口`。
 
 跨服务只传 API 合约所需的数据，不要把另一个服务的 Mapper/Entity 复制过来。当前共享数据库是为本机教学简化；正式微服务应由每个服务拥有自己的数据。
 

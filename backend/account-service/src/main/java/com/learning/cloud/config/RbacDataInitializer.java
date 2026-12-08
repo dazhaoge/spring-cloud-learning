@@ -49,13 +49,18 @@ public class RbacDataInitializer implements ApplicationRunner {
         ensurePermission("form:create", "新增表单", "表单"),
         ensurePermission("form:update", "编辑表单", "表单"),
         ensurePermission("form:delete", "删除表单", "表单"),
+        ensurePermission("ai:chat", "使用 AI 对话", "AI 对话"),
+        ensurePermission("knowledge:read", "查看知识库与导入任务", "知识库"),
+        ensurePermission("knowledge:import", "导入知识库资料", "知识库"),
+        ensurePermission("knowledge:sync", "同步授权微博", "知识库"),
         ensurePermission("rbac:manage", "管理角色与权限", "权限管理"));
 
     ensureUserRole("admin", admin.getId());
     ensureUserRole("vben", user.getId());
     ensureUserRole("jack", user.getId());
     allPermissions.forEach(permission -> ensureRolePermission(admin.getId(), permission.getId()));
-    for (String code : List.of("profile:read:self", "profile:update:self", "profile:avatar:self", "form:read")) {
+    for (String code : List.of("profile:read:self", "profile:update:self", "profile:avatar:self", "form:read",
+        "ai:chat", "knowledge:read", "knowledge:import")) {
       allPermissions.stream().filter(permission -> code.equals(permission.getCode())).findFirst()
           .ifPresent(permission -> ensureRolePermission(user.getId(), permission.getId()));
     }

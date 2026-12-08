@@ -52,8 +52,9 @@ async function saveForm() {
   busy.value = true;
   try {
     const payload = { name: name.value.trim(), description: description.value.trim() };
-    if (editingId.value === null) await createFormApi(payload);
-    else await updateFormApi(editingId.value, payload);
+    await (editingId.value === null
+      ? createFormApi(payload)
+      : updateFormApi(editingId.value, payload));
     resetForm();
     await loadPage();
   } finally {

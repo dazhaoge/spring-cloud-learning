@@ -12,7 +12,8 @@ const milestones = [
   { id: 'seckill', title: '第 7 站：秒杀与异步订单', goal: '实际观察 Redis 预占、RabbitMQ 消费、MySQL 事务扣库存和失败补偿。', kind: '综合实战' },
   { id: 'mq', title: '第 8 站：消息队列', goal: '掌握生产确认、消费 ACK、幂等、重试、死信与 Outbox 的用途。', kind: '异步处理' },
   { id: 'logging', title: '第 9 站：日志与审计', goal: '区分服务运行日志、业务审计和链路追踪，并阅读分页审计记录。', kind: '可观测性' },
-  { id: 'deploy', title: '第 10 站：Compose、Nginx、Kubernetes', goal: '从本机依赖启动、容器网络到生产部署对象，建立完整交付流程。', kind: '交付上线' },
+  { id: 'ai-rag', title: '第 10 站：AI 对话与 RAG', goal: '学习 Dify 服务端接入、SSE 会话、编辑分支、知识库 API 密钥和后端持久化。', kind: 'AI 应用' },
+  { id: 'deploy', title: '第 11 站：Compose、Nginx、Kubernetes', goal: '从本机依赖启动、容器网络到生产部署对象，建立完整交付流程。', kind: '交付上线' },
 ];
 </script>
 

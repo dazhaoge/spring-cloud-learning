@@ -18,7 +18,7 @@ export interface SeckillResult {
 export interface SeckillOrderStatus {
   orderId: number;
   activityId: number;
-  status: 'PENDING' | 'SUCCEEDED' | 'FAILED' | string;
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED';
   createdAt: string;
 }
 

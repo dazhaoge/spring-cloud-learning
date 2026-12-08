@@ -11,12 +11,125 @@ export interface BackendLesson {
   frontendTitle?: string;
   frontendCode?: string;
   showRbacFlow?: boolean;
+  interviewQuestions?: { question: string; answer: string }[];
   notes: string[];
 }
+
+const tutorialInterviewQuestions: Record<string, { question: string; answer: string }[]> = {
+  rbac: [
+    { question: 'RBAC 是什么？核心数据关系怎么设计？', answer: 'RBAC（基于角色的访问控制）把权限授予角色，再把角色分配给用户，常见模型为 user、role、permission 以及 user_role、role_permission 两张关联表。用户请求时，系统从角色关系计算出权限码，例如 form:read、form:update。它降低了逐用户分配权限的维护成本，也便于审计。角色是授权集合，不应直接替代资源级数据权限判断。' },
+    { question: '认证和授权有什么区别？', answer: '认证回答“你是谁”，例如校验用户名密码或 JWT；授权回答“你能做什么”，例如检查 form:delete 权限。认证成功不代表有权访问所有资源。Spring Security 中认证结果放在 SecurityContext，方法级授权可由 @PreAuthorize 完成；数据所有权和租户范围还要在业务查询中继续校验。' },
+    { question: '为什么不能只在前端隐藏无权限按钮？', answer: '浏览器代码和请求都可被用户修改，隐藏按钮只是改善体验，不构成安全边界。攻击者可以直接构造 HTTP 请求调用接口。后端必须在每个受保护的 API 上执行认证与权限检查，并检查请求对象是否属于当前用户；拒绝访问应返回 401 或 403。' },
+    { question: '角色权限变更后如何让它及时生效？', answer: '可以每次请求从权威存储加载权限，或使用带短 TTL 的权限缓存并在变更时主动失效/广播。把权限长期写进 JWT 会导致角色撤销前旧令牌仍携带旧权限，除非令牌短时有效或校验版本/黑名单。选择时需要平衡数据库负载、撤权时效和系统复杂度。' },
+    { question: '403 和 401 分别代表什么？', answer: '401 表示请求没有有效身份凭证，例如缺失、过期或无效 Token；客户端通常需要重新认证。403 表示身份已识别，但该身份没有访问资源的权限。实际系统还要避免通过不同错误信息泄露资源是否存在，并为前端统一响应格式和审计日志。' },
+  ],
+  auth: [
+    { question: 'JWT 的结构和验证过程是什么？', answer: 'JWT 通常由 Header、Payload、Signature 三部分以 Base64URL 编码并用点号连接。签名用于检测内容是否被篡改，不会加密 Payload；因此不能把密码、密钥等敏感数据放入声明。服务端校验签名算法、签发者、受众、过期时间等，再识别 subject。密钥应安全管理并支持轮换。' },
+    { question: 'JWT 和服务端 Session 有什么取舍？', answer: 'Session 将状态保存在服务端，便于即时失效，但集群需要共享存储或粘性会话。JWT 可由多个服务本地验签，便于横向扩展，但签发后难以即时撤销，权限也可能在过期前陈旧。两者都需要 HTTPS、安全的 Cookie/令牌存储、过期策略和防重放措施，不能只凭“无状态”就断言 JWT 更安全。' },
+    { question: 'OAuth 2.0 是认证协议吗？授权码 + PKCE 解决什么问题？', answer: 'OAuth 2.0 主要定义授权委托；用户身份认证通常由 OpenID Connect 在其上增加 ID Token 和标准身份信息。授权码流程让浏览器经授权服务器登录，应用后端用 code 换令牌；PKCE 为每次授权生成 verifier/challenge，降低授权码被截获后被他人兑换的风险。还要校验 state、redirect URI、issuer 和 audience。' },
+    { question: 'Access Token 和 Refresh Token 如何管理？', answer: 'Access Token 生命周期较短，用来访问资源；Refresh Token 生命周期较长，只发送给授权服务器以轮换新的令牌。Refresh Token 应有轮换、重用检测、撤销和安全存储机制；浏览器应用要谨慎选择 HttpOnly Secure SameSite Cookie，并考虑 CSRF。发生泄漏时应能撤销令牌族，而不是只依赖很长的过期时间。' },
+    { question: '密码为什么要用 BCrypt 等慢哈希，而不是加密或 SHA-256？', answer: '密码验证需要不可逆的专用密码哈希，例如 BCrypt、scrypt 或 Argon2，并为每个密码加入随机 salt。普通 SHA-256 计算过快，攻击者可高速离线尝试；加密则需要可解密密钥，密钥泄漏会暴露所有密码。工作因子应结合服务器性能设定，登录接口同时需要限速、错误信息统一和凭证保护。' },
+  ],
+  nacos: [
+    { question: 'Nacos 在 Spring Cloud 微服务中承担什么角色？', answer: 'Nacos 可提供服务注册发现与配置管理。服务启动后注册实例及健康状态，调用方按服务名查询可用实例；配置中心按 Data ID、Group、Namespace 管理配置并可推送变更。它不是业务数据库，也不是所有远程配置都应放入其中的理由。注册发现和配置分别要考虑网络、权限、可用性及本地启动策略。' },
+    { question: '服务如何注册和发现？', answer: '服务以 spring.application.name 注册到指定 Namespace/Group，并定期发送心跳或由健康检查报告状态。调用方通过服务名取得健康实例，再由 Spring Cloud LoadBalancer 选择实例发起请求。必须确保 IDEA 与 Docker 网络地址分别可达，端口映射和 advertised IP 正确；实例显示在线不等于业务接口一定健康。' },
+    { question: 'Namespace、Group、Data ID 的作用是什么？', answer: 'Namespace 常用于环境或租户隔离，例如 dev、test、prod；Group 对配置或服务进一步分类；Data ID 标识一份具体配置文件，例如 form-service.yaml。客户端配置的 Namespace、Group、Data ID 和文件格式必须与控制台完全一致，否则会加载不到预期配置。环境隔离不是授权替代品，生产凭证仍需访问控制。' },
+    { question: '为什么 Nacos 地址仍要写在本地配置中？', answer: '客户端必须先知道 Nacos 的网络地址、认证信息和必要的命名空间，才能连接并读取远程配置，因此 bootstrap 所需信息不能只存在 Nacos 自己里面。Spring Boot 可用 spring.config.import 指明远程配置，同时以环境变量提供地址和密钥。optional 只表示远程配置缺失时允许继续启动，不代表关键配置缺失也安全。' },
+    { question: '配置动态刷新有哪些风险？', answer: '动态刷新可减少重启，但不是所有 Bean 或参数都能安全热更新。变更应经过版本管理、审批、灰度和回滚，并验证类型、范围及依赖关系；数据库连接池或线程池等资源变更可能需要重建对象。配置中心不可用时要有本地默认、缓存和告警策略，敏感值不能写入普通日志。' },
+  ],
+  gateway: [
+    { question: '微服务网关解决什么问题？', answer: 'Gateway 提供统一外部入口，集中处理路由、跨域、请求追踪、认证前置检查、限流和协议转换等边缘职责。业务授权和领域规则仍应由拥有数据的服务执行，避免只在网关鉴权造成内部调用绕过。网关也是关键基础设施，要做水平扩展、超时、健康检查和容量保护。' },
+    { question: 'Spring Cloud Gateway 的 Route、Predicate、Filter 是什么？', answer: 'Route 描述目标服务 URI 和处理规则；Predicate 根据路径、方法、Header 等判断请求是否匹配；Filter 在转发前后修改请求/响应或执行通用逻辑。路由通常通过 lb://service-name 接入 LoadBalancer 与注册中心。配置路由时要明确优先级、Path 前缀处理、超时及错误映射。' },
+    { question: 'Gateway 如何把请求转发到 Nacos 注册的多实例服务？', answer: '路由使用 lb://服务名，Gateway 的 LoadBalancer 根据发现客户端取得健康实例并选择一个目标。服务名必须与注册名一致，Gateway 需要相关 Discovery/LoadBalancer 依赖。排查时分别看路由匹配、Nacos 实例健康、网络连通、目标服务端口和下游响应，不能只看 Gateway 启动成功。' },
+    { question: '为什么不能把所有安全逻辑都放在网关？', answer: '内部调用可能绕过网关，且只有业务服务最了解资源归属、租户范围和操作规则。网关适合边界认证、粗粒度限流与统一头处理；服务端仍要验证身份上下文、权限与对象级访问控制。服务间身份要采用可信的服务凭证或 mTLS，不能盲信客户端自带的用户头。' },
+    { question: '网关如何处理超时和限流？', answer: '为连接和响应配置有界超时，避免请求无限占用连接；结合令牌桶等策略按用户、IP 或路由限流，并对下游故障进行隔离。限流需要清晰的 429 响应与 Retry-After 策略；重试必须谨慎，非幂等请求可能重复执行。网关还应输出 trace ID、指标和下游错误率。' },
+  ],
+  openfeign: [
+    { question: 'OpenFeign 是什么？怎样通过服务名调用另一个微服务？', answer: 'OpenFeign 根据带有 Spring MVC 注解的 Java 接口生成 HTTP 客户端。用 @FeignClient(name="account-service") 指定逻辑服务名，调用方法描述路径、参数和请求头；LoadBalancer 再从 Nacos 获取实例并选择地址。调用契约需与服务 API 兼容，接口调用仍是网络请求，会超时、失败和重复。' },
+    { question: 'Feign 调用需要配置哪些超时？', answer: '至少配置连接超时和读取/响应超时，并依据下游 SLA、调用链预算与业务接口特征设置。上游总超时应大于下游预算但小于用户请求允许时间，预留序列化和网络开销。还要限制并发、连接池和响应体大小，不能把超时设得极大来掩盖下游慢查询。' },
+    { question: '微服务调用失败后能否自动重试？', answer: '只有在请求具备幂等性或带有幂等键时才适合重试。POST 交易若超时，客户端不知道服务端是否已经提交，直接重发可能重复扣款。对瞬时网络错误可采用有限次数、指数退避和抖动；熔断与限流用于防止故障扩散，fallback 要明确区分真实业务结果和降级结果。' },
+    { question: 'Feign 接口和 DTO 应该放在哪？', answer: '可将稳定、精简的服务 API 契约放入单独版本化模块，或在调用方维护适配接口。不要把所有实体、Mapper 和内部服务实现塞进 common 模块，否则服务边界被共享模型耦合。DTO 属于网络契约，应做向后兼容、字段校验和版本演进。' },
+    { question: '跨服务调用如何传播 Trace ID 和用户上下文？', answer: '在入口生成或校验 Trace ID，并通过受控的 Feign 拦截器传递追踪头，使日志和链路系统关联调用。用户身份上下文应采用签名令牌或可信内部凭证传递，不能任意相信外部传来的 userId。敏感头要白名单转发并脱敏，线程池异步执行时还需显式传播上下文。' },
+  ],
+  mysql: [
+    { question: 'InnoDB 索引为什么通常使用 B+ 树？', answer: 'B+ 树节点可容纳多个键，树高较低；范围数据按叶子节点顺序连接，适合范围扫描和排序。聚簇索引叶子保存整行数据，二级索引叶子保存索引列和主键，回表时再用主键取整行。索引会增加写入和存储成本，因此要依据查询计划与真实负载选择。' },
+    { question: '联合索引的最左前缀原则是什么？', answer: '联合索引按定义列顺序组织，例如 (status, created_at, id) 通常可支持从 status 开始的前缀条件和对应排序。跳过前导列时，传统索引查找往往无法充分利用该索引；范围条件之后列的筛选能力也可能受限。最终要用 EXPLAIN/EXPLAIN ANALYZE 确认访问类型、扫描行数、排序与回表情况。' },
+    { question: 'InnoDB 的事务隔离级别和 MVCC 是什么？', answer: 'InnoDB 支持读未提交、读已提交、可重复读和串行化。MVCC 通过隐藏事务版本信息和 undo log 构造一致性读视图，使普通快照读在一定隔离语义下不必加行锁；锁定读和写仍可能使用记录锁、间隙锁等。不同隔离级别下快照建立时机与幻读处理有差异，不能把 MVCC 说成完全没有锁。' },
+    { question: '如何分析并优化慢 SQL？', answer: '先从慢查询日志、APM 和业务请求确认 SQL 与参数，再用 EXPLAIN ANALYZE 查看执行计划、实际扫描行、连接顺序、临时表和排序。检查谓词是否可用索引、联合索引顺序、隐式类型转换、返回列数量和分页深度。优化后用接近生产数据分布的负载验证结果，并考虑索引写入成本和锁竞争。' },
+    { question: 'offset 分页为什么会越来越慢？深分页怎么做？', answer: 'LIMIT offset,size 通常仍需扫描并丢弃前面的 offset 行，页数越深成本越高，而且并发写入时不同页可能重复或遗漏。可对浅分页使用合理索引；深分页用基于唯一排序键的 seek/keyset 方式，例如 where id < lastId order by id desc limit N。需要任意跳页时要评估业务需求，不能无边界地允许超大 offset。' },
+    { question: '数据库逻辑删除有哪些优缺点？', answer: '逻辑删除保留历史记录、便于恢复和审计，但会让查询都依赖删除标记、唯一约束及索引设计更复杂，也不是数据合规删除。应统一封装过滤条件，限制唯一键冲突并明确恢复流程；需要真正删除的个人数据应按保留策略执行物理擦除或匿名化。选择要按业务审计与数据生命周期决定。' },
+  ],
+  redis: [
+    { question: 'RDB 和 AOF 持久化有什么区别？', answer: 'RDB 是某一时刻的数据快照，文件紧凑、恢复较快，但快照间的数据可能丢失；AOF 记录写命令，通常能提供更细的恢复点，但文件更大、重写和恢复成本不同。AOF everysec 常见情况下最多可能丢失约一秒写入，实际要看故障和 fsync。二者可组合使用，持久化不能替代备份和恢复演练。' },
+    { question: 'Redis 主从复制和 Sentinel 分别做什么？', answer: '主从复制把数据异步复制到副本，可用于读取扩展和故障切换候选，但副本可能落后，单独的主从不会自动完成可靠选主。Sentinel 监控主从、判断主观/客观下线、选出新主并通知客户端。复制与故障转移不是强一致共识，已确认写入仍可能因异步复制而丢失。' },
+    { question: 'Sentinel 和 Redis Cluster 有什么区别？', answer: 'Sentinel 面向非分片主从架构的监控与自动故障转移，数据仍主要由一个主节点负责；Cluster 把键空间分片到多个主节点，并提供分片感知客户端和分片级故障转移。Cluster 提升容量扩展能力，但带来跨槽限制、客户端重定向和运维复杂度。选择基于容量与吞吐需求，不是部署 Redis 就必须上 Cluster。' },
+    { question: '缓存和数据库的数据不一致如何处理？', answer: '常见 Cache Aside 写法是先提交数据库，再删除缓存；删除失败要有重试、消息补偿或定期校准。先更新缓存再更新数据库可能把未提交数据暴露出去；双写两边也不具备原子性。应明确数据权威源、允许的陈旧窗口、并发写覆盖策略和失败补偿，资金库存等强一致操作不依赖缓存作为最终账本。' },
+    { question: 'Redis 内存淘汰策略和过期时间有什么关系？', answer: '过期时间决定数据何时失效，淘汰策略在达到 maxmemory 时决定移除哪些键。volatile 策略只从设置 TTL 的键中淘汰，allkeys 策略可从所有键中淘汰；LRU/LFU 是近似策略。业务要监控内存、淘汰数和命中率，并避免把需要永久保留的数据与可淘汰缓存混放而不设策略。' },
+  ],
+  seckill: [
+    { question: '高并发秒杀为什么不能只靠数据库库存判断？', answer: '大量并发请求同时读取同一库存后再扣减，会发生超卖；即使用行锁也会把请求串行化，数据库成为热点瓶颈。常见方案用 Redis Lua 原子校验库存和用户资格，先限流削峰，再由持久消息异步让数据库完成最终成交。数据库仍要条件扣减并以影响行数判断，不能把 Redis 预扣视为最终订单成功。' },
+    { question: '如何保证秒杀不超卖？', answer: 'Redis Lua 在单次原子脚本中检查库存大于零、检查用户是否已参与、扣减可用库存并记录请求；随后消息消费者在 MySQL 事务中使用 stock > 0 的条件更新，只有影响一行才确认订单成功。DB 更新失败则回滚订单状态，失败请求进入补偿流程释放 Redis 预占。两层校验分别控制入口并发和最终账本，避免只信任任一侧。' },
+    { question: '用户重复点击或网络重试如何避免重复下单？', answer: '为每次业务请求生成幂等键或用活动 ID + 用户 ID 建立数据库唯一约束。Redis 可先做快速一人一单拦截，但数据库唯一索引必须作为持久兜底；消费者通过订单状态 CAS 或 eventId 去重，防止 MQ 重投造成重复处理。重复请求应返回原有订单状态，而不是再扣一次库存。' },
+    { question: 'Redis 预扣成功但消息或数据库失败怎么办？', answer: '需要把预占视为临时状态，记录订单/预占生命周期并在失败、超时或死信时执行幂等补偿。补库存脚本要防止重复回补和误加库存，常用订单状态和补偿事件 ID 做去重。还需有定时扫描 PENDING 超时订单、与 MySQL 库存对账和人工告警，不能只依赖消费者一次异常回调。' },
+    { question: '秒杀系统如何削峰和保护下游？', answer: '入口使用活动校验、验证码/排队令牌、用户/IP 限流和 Redis 原子资格检查，快速拒绝无效流量；通过有界消息队列缓冲合法请求，消费者并发度由 MySQL 容量决定。队列深度、消费延迟、拒绝率和 DB 连接池需监控；队列满时要明确拒绝或排队，不能无限堆积造成内存耗尽。' },
+  ],
+  mq: [
+    { question: 'RabbitMQ 如何尽量避免消息丢失？', answer: '生产端使用持久化交换机/队列和持久消息，并启用 Publisher Confirm 检测 Broker 是否确认接收；路由失败用 Return 或 mandatory 处理。消费者关闭自动确认，业务处理和本地事务成功后再 ACK；异常时按策略重试或拒绝进入 DLQ。端到端可靠性还需业务 outbox、监控和对账，不能仅凭消息持久化就宣称绝不丢失。' },
+    { question: '为什么消息系统通常是至少一次投递？如何实现幂等消费？', answer: '生产者可能因确认丢失重发，Broker 也可能在消费者 ACK 前重投，因此同一消息有机会被处理多次。为事件分配唯一 eventId，消费者在业务事务中插入消费记录或对业务状态做条件更新；处理成功后提交事务再 ACK。唯一约束是并发去重的重要保护，不能只在 JVM 内存维护一个集合。' },
+    { question: 'Transactional Outbox 解决什么问题？', answer: '直接在数据库提交业务后再发 MQ 会遇到数据库成功但消息发送失败的双写窗口；先发消息再提交又可能发布未提交业务。Outbox 把业务变更与待发布事件写在同一个本地数据库事务中，后台 Relay 再可靠投递。Relay 可能重复发，因此消费者仍需幂等；还要监控积压和处理毒消息。' },
+    { question: '消息顺序如何保证？', answer: '先定义业务需要的顺序范围，通常只需同一订单/账户/聚合键有序，而非全局有序。将相同 key 路由到同一队列或分区，并确保消费者对该 key 串行处理；多消费者、重试和死信可能改变可观察顺序。事件可带 aggregate version，消费者拒绝过旧版本并检测缺失版本。' },
+    { question: '重试、死信队列和延迟重试如何设计？', answer: '对短暂错误采用有限次数的退避重试，避免立即循环占满消费者；不可恢复的校验错误应直接进入人工可见的死信队列。DLQ 需要保存错误原因、原始事件 ID 和时间，提供告警、排查与经过权限审计的重放流程。毒消息不能无限重试，重放前要确认幂等和数据修复方案。' },
+  ],
+  transactions: [
+    { question: '本地事务能否保证 MySQL 和 RabbitMQ 同时成功？', answer: 'Spring @Transactional 通常只管理一个事务资源，不能自动把 MySQL 与 RabbitMQ 变成原子提交。数据库提交成功而消息发送失败会产生双写不一致。可用 Transactional Outbox 在数据库同一事务中保存事件，再异步投递；消费端幂等，失败可重试并对账。分布式事务协议需明确协调者和可用性代价，不能把本地事务边界误认为跨系统事务。' },
+    { question: '什么是最终一致性？它能否用于所有资金业务？', answer: '最终一致性允许相关副本短时间不一致，并通过重试、事件处理和补偿在限定条件下趋于一致。资金主账扣款必须在权威账户数据库的事务中严格约束；异步余额投影或通知可以最终一致。跨机构清算仍需账本、幂等指令、状态机、补偿和日终对账，不能用最终一致性掩盖资金差额。' },
+    { question: '转账如何保证余额一致和不超扣？', answer: '在数据库事务中先校验并条件扣款，例如 UPDATE account SET balance=balance-? WHERE id=? AND balance>=?，再检查影响行数；然后给收款账户入账、写不可变流水并更新转账状态。对账户按稳定顺序加锁可降低死锁概率，金额使用 DECIMAL/整数最小货币单位。失败时整个本地事务回滚，定期用流水对账。' },
+    { question: '幂等键如何防止重复交易？', answer: '客户端为一次逻辑操作生成幂等键，服务端在数据库保存该键及请求摘要，并建立唯一约束。首次请求创建处理中记录并执行交易；相同键相同参数返回原结果，相同键不同参数返回冲突。超时重试必须能查询原结果，不能因为第一次响应丢失而再创建一笔交易。' },
+    { question: 'Saga 和 Outbox 分别解决什么问题？', answer: 'Outbox 解决单服务内数据库提交与事件发布之间的可靠衔接；Saga 编排多个服务的本地事务，并在后续步骤失败时执行业务补偿。补偿不是数据库回滚，可能有时效、部分成功或人工介入，步骤需幂等且状态可恢复。选择上优先缩小事务边界、明确资金权威服务，再评估是否需要 Saga。' },
+  ],
+  'cache-defense': [
+    { question: '缓存穿透、击穿、雪崩分别是什么？', answer: '穿透是请求不存在的数据，缓存永远 miss 并持续查库；击穿是单个热点 key 过期导致大量并发同时回源；雪崩是大量 key 集中过期或缓存集群故障导致大量请求打向数据库。三者表现都可能是 DB 压力升高，但触发机制不同，处理也不同。' },
+    { question: '缓存穿透如何防护？布隆过滤器有什么局限？', answer: '先做输入校验，对合法但不存在的 ID 缓存短 TTL 空值，并设置查询限流。布隆过滤器可快速判断一定不存在的键，但有假阳性、不能直接删除单元素等特性；数据新增时要同步维护或重建，避免过滤器漏记导致真实数据被误拒。它适合高基数读多场景，不是唯一防护。' },
+    { question: '缓存击穿如何处理？互斥锁有什么注意点？', answer: '可用 Redis SET NX PX 互斥重建：拿锁者再次检查缓存、回源后写缓存，其他请求短暂等待或快速降级。锁值需是唯一 token，释放时用 Lua 比较 token 后删除，避免删掉他人锁；锁 TTL 应大于正常重建时间并处理超时。还可用逻辑过期让旧值短暂服务并异步刷新，需明确容忍陈旧度。' },
+    { question: '缓存雪崩如何防护？', answer: '对 TTL 加随机抖动，避免同批键集中失效；对热点数据预热、设置本地多级缓存，并配置限流、熔断和线程池隔离。Redis 高可用降低基础设施故障概率，但故障时仍要保护 MySQL 并明确降级。不能只加更多 Redis 节点而不控制回源和请求并发。' },
+    { question: '缓存与数据库一致性常见策略是什么？', answer: 'Cache Aside 通常先读缓存，miss 回源数据库并写缓存；写入时先提交 DB，再删除缓存。删除失败可以通过重试事件、延迟重试或 CDC 修复；并发写还可能出现旧查询晚写缓存的问题，需要版本、双删或一致性更强的方案。先定义允许的陈旧窗口和权威数据源，再按业务复杂度选择。' },
+  ],
+  elasticsearch: [
+    { question: 'Elasticsearch 为什么适合全文搜索？倒排索引是什么？', answer: '倒排索引将词项映射到包含该词项的文档集合，查询词项时无需扫描所有文档文本。分析器先对文本做字符过滤、分词和词项处理，再建立索引；相关度评分综合词频、逆文档频率和字段长度等因素。倒排索引适合搜索读取，但写入后可见性有 refresh 延迟。' },
+    { question: 'text 和 keyword 类型如何选择？', answer: 'text 会经过 analyzer 分词，适用于自然语言全文检索；keyword 保留完整值，适用于精确过滤、聚合、排序和标识符。需要同一字段两种用法时可设置 multi-fields，如 title 与 title.keyword。mapping 应提前设计，ES 不适合对大规模 text 字段直接做 fielddata 聚合。' },
+    { question: 'MySQL 和 Elasticsearch 如何保持数据同步？', answer: 'ES 通常作为 MySQL 的可重建搜索读模型，不应参与事务主账。可靠方案可用 Transactional Outbox/CDC 传递变更，消费者按文档 ID 幂等 upsert/delete，并监控积压、失败和版本；定期全量或抽样对账。也要提供从 MySQL 重建新索引并切换 alias 的恢复流程。' },
+    { question: 'ES 深分页为什么贵？如何解决？', answer: 'from/size 深分页要求每个分片收集并排序前面大量候选，协调节点合并后再丢弃 offset 部分，成本随深度增长。scroll 适合批量遍历但不适合普通交互翻页；search_after 使用上一页排序值继续，并配稳定唯一 tie-breaker，需固定查询，要求一致快照时用 PIT。' },
+    { question: '分片和副本如何规划？', answer: '主分片决定数据分布和并行能力，副本提供冗余与读取扩展；分片数过多会增加集群元数据、文件句柄和搜索协调开销，过少则限制扩展与并行。规划要看数据量、增长率、节点数量、单分片大小和恢复时间，并用真实查询压测。副本不是备份，仍需快照。' },
+  ],
+  logging: [
+    { question: '应用日志、审计日志和指标有什么区别？', answer: '应用日志描述程序运行事件及错误上下文；审计日志记录谁在何时对什么资源执行了什么操作及结果，要求访问控制和防篡改；指标是可聚合的数值时间序列，用于趋势与告警。分布式追踪记录一次请求跨服务的调用链。四者互补，不能把所有诊断都写成高基数字符串日志。' },
+    { question: '结构化日志和 Trace ID 为什么重要？', answer: '结构化日志把时间、级别、服务、traceId、用户/业务标识等作为字段输出，便于检索和聚合。入口生成唯一 Trace ID 并通过 HTTP/Feign/MQ 传播，可把一次请求在多个服务中的日志关联起来。MDC 等线程上下文要在异步线程正确传播并在 finally 清理，避免线程复用造成串号。' },
+    { question: '如何处理日志中的敏感数据？', answer: '不要记录密码、Access Token、完整身份证号、银行卡号或密钥；必要时做脱敏、截断或使用不可逆关联标识。限制日志平台角色权限、传输与存储加密、设置保留周期和访问审计。异常日志也可能包含请求体和 SQL 参数，要配置过滤规则并定期检查。' },
+    { question: '日志级别和告警如何设计？', answer: 'ERROR 表示当前操作失败且需要关注，WARN 表示异常但系统仍能处理，INFO 记录关键业务状态，DEBUG 用于短期诊断。告警应基于错误率、延迟、队列积压、GC 停顿等 SLI/SLO，而不是每条错误都发送通知。聚合重复告警并保留 trace 和业务上下文，避免日志风暴。' },
+    { question: '日志采集系统故障时，应用要同步等待写日志吗？', answer: '生产通常写 stdout 或本地有界缓冲，由采集器异步转发，避免业务请求同步依赖远端日志系统。异步队列必须有容量与丢弃策略，防止日志高峰耗尽堆；关键审计事件应写入可靠审计存储或事务 outbox，而不只依赖普通调试日志。还要监控采集延迟和丢弃数量。' },
+  ],
+  deploy: [
+    { question: 'Docker 镜像、容器和 Compose 各是什么？', answer: '镜像是可复用的只读应用模板；容器是镜像运行后的隔离进程和文件系统视图；Compose 用声明式 YAML 在一台主机上编排多个容器、网络、卷和配置，适合本机开发或较简单的单机环境。生产多节点调度、弹性和自愈通常由 Kubernetes 等平台负责。' },
+    { question: 'Kubernetes Deployment、Service、Ingress 分别做什么？', answer: 'Deployment 声明期望副本数和滚动发布策略，由控制器创建/替换 Pod；Service 为一组匹配标签的 Pod 提供稳定集群内地址；Ingress 或 Gateway API 管理集群外 HTTP/HTTPS 路由。它们分别处理工作负载管理、服务发现和边缘入口，配置 selector、端口和网络策略时必须匹配。' },
+    { question: 'readiness、liveness、startup probe 有什么区别？', answer: 'readiness 判断实例是否可接收流量，不就绪时从 Service 后端摘除；liveness 判断进程是否失去自我恢复能力，连续失败会重启容器；startup probe 给启动慢的应用足够时间，成功前可抑制其他探针。探针应检查合适范围，不能因短暂下游依赖故障让所有实例同时重启。' },
+    { question: 'ConfigMap 和 Secret 有什么区别？Secret 就一定安全了吗？', answer: 'ConfigMap 用于非敏感配置，Secret 用于凭证等敏感配置并由 Kubernetes 单独管理，但 Secret 默认编码不等于加密。生产还要启用静态加密、RBAC 最小权限、外部密钥管理、轮换和审计，避免把 Secret 写入镜像、Git 或命令行日志。应用应从环境或挂载文件读取配置。' },
+    { question: 'Kubernetes requests/limits 如何影响 JVM？', answer: 'requests 参与调度与资源保障，limits 限制容器可用资源。JVM 需要识别容器内存限制，并为堆外的线程栈、Metaspace、直接内存、JIT 和本地库留余量；把 -Xmx 设成 limit 会导致容器先 OOMKilled。要结合 RSS、GC 日志、容器 OOM 事件和负载压测设置比例。' },
+    { question: '滚动发布失败如何回滚？', answer: '先通过 readiness 确保新版本健康后接流量，配置 maxSurge/maxUnavailable 控制升级节奏，并监控错误率和延迟。发现异常应停止推进并回滚到已验证镜像；数据库变更采用向后兼容的 expand-migrate-contract，避免应用回滚后旧版本无法读取新 schema。发布与回滚都要有审计记录。' },
+  ],
+  'ai-rag': [
+    { question: 'RAG 是什么？它和微调有什么区别？', answer: 'RAG（检索增强生成）在生成回答前先从外部知识源检索相关片段，再把片段和问题交给大模型生成答案。知识更新可通过更新索引完成，不必重新训练模型；微调主要改变模型参数行为，适合风格、格式或特定任务适配。RAG 不能保证检索正确，仍需评估召回、引用和幻觉。' },
+    { question: 'RAG 知识库从文档到可检索经历哪些步骤？', answer: '常见链路包括接收与鉴权、格式/大小/恶意文件校验、解析文本和表格、清洗、按语义切分、附加来源和权限元数据、生成向量并写入索引。查询时执行问题改写/向量或混合检索、权限过滤、重排、阈值判断，再将有限上下文交给模型。每一步都应保存任务状态、版本和失败原因。' },
+    { question: 'Chunk 如何切分？chunk 太大或太小有什么影响？', answer: 'chunk 应围绕段落、标题、表格行等语义边界，并控制在嵌入模型和生成上下文允许的 token 范围。太大容易混入无关信息、降低召回精度并占用上下文；太小会丢失定义和前后关系，增加碎片命中。可使用有限 overlap 保留跨段语义，再通过真实问答集调优 chunk 大小、重叠和召回数。' },
+    { question: '向量检索、关键词检索和混合检索怎么选？', answer: '向量检索按语义相似度寻找表达不同但含义相近的内容；关键词/BM25 对专名、编号和精确词匹配更有优势。混合检索融合两类结果，可用 rank fusion 或统一重排，通常更稳健但需要权重和评测。还应按用户、文档、租户权限做检索过滤，不能只依赖模型忽略无权内容。' },
+    { question: '知识库未命中时如何联网搜索并防止编造？', answer: '先用检索分数和证据质量判断是否达到阈值，未命中才调用允许的搜索服务；限制搜索域/超时/内容大小，抓取网页还要做 SSRF、防重定向攻击和来源校验。将搜索结果作为带 URL 与时间戳的证据交给模型，要求答案区分来源事实与推断。无可靠证据时明确表示未找到，不伪造来源。' },
+    { question: '如何评估 RAG 质量？', answer: '将检索与生成分开评测：检索看 Recall@K、MRR/nDCG、权限过滤正确率；生成看 groundedness/faithfulness、答案正确性、引用是否支持结论、拒答质量和延迟/成本。建立覆盖常见问题、无答案问题和权限边界的标注集，按版本回归评测。单看模型主观“回答不错”不足以发现漏召回或越权。' },
+  ],
+};
 
 export const backendLessons: Record<string, BackendLesson> = {
   rbac: {
     title: 'RBAC 角色权限控制',
+    interviewQuestions: tutorialInterviewQuestions.rbac,
     summary: 'RBAC 将用户分配给角色，再把权限分配给角色。后端从数据库加载权限并在每个请求验证；前端用同一权限码控制菜单和按钮显示。',
     steps: ['用户登录后拿到签名 JWT；后续请求通过 Authorization: Bearer 携带令牌。', 'JWT 过滤器验签后，从 MySQL 联表读取最新角色和权限，构造 Spring Security Authentication。', '后端用 @PreAuthorize 强制检查权限；前端只负责隐藏无权菜单和按钮，不能代替后端鉴权。', '管理员在权限管理页面把用户分配给角色、把权限码分配给角色；后端下一次请求即应用变更，前端重新拉取权限码后更新菜单和按钮。'],
     configTitle: 'RBAC 数据模型：用户—角色—权限多对多',
@@ -32,6 +145,7 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   auth: {
     title: 'JWT 登录与模拟 OAuth2',
+    interviewQuestions: tutorialInterviewQuestions.auth,
     summary: '账号服务签发教学 JWT，过滤器在请求时验签；OAuth2 页面演示授权码步骤，但未连接真实身份提供商。',
     steps: ['先看 AuthController.login 如何签发 Token，再看 JwtAuthFilter 如何解析 Bearer Token。', '过滤器将用户名和 RBAC 权限放入 SecurityContext，SecurityConfig 要求 /api/** 登录。', 'Controller 上的 @PreAuthorize 进一步决定用户能否操作某项资源。'],
     configTitle: '本机 application.yml 中的演示密钥',
@@ -42,6 +156,7 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   nacos: {
     title: 'Nacos 注册发现与配置中心',
+    interviewQuestions: tutorialInterviewQuestions.nacos,
     summary: '服务启动时注册实例，客户端按服务名发现地址；公共配置放入 Nacos，并在启动阶段导入。',
     steps: ['先运行 docker compose up -d nacos；宿主机打开 http://localhost:8080，容器内服务互访使用 nacos:8848。', '控制台新建配置时，Data ID 使用实际服务名，例如 form-service.yaml；Group 为 DEFAULT_GROUP，格式选 YAML。', '本地 application.yml 要保留 Nacos 地址与 spring.config.import；敏感信息由环境变量提供。'],
     configTitle: 'application.yml：注册服务并导入远程配置',
@@ -52,6 +167,7 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   gateway: {
     title: 'Spring Cloud Gateway 网关',
+    interviewQuestions: tutorialInterviewQuestions.gateway,
     summary: 'Gateway 作为统一 HTTP 入口，根据路径把流量转发到注册中心中的服务，并集中处理跨服务的过滤逻辑。',
     steps: ['网关模块使用 spring-cloud-starter-gateway 与 Nacos Discovery 依赖。', '路由通过 lb://服务名 使用 Nacos 注册发现；本地容器网络也要能访问注册中心。', '认证、请求 ID、限流等放在 GlobalFilter；业务校验仍应由后端服务负责。'],
     configTitle: 'application.yml：按服务名配置路由',
@@ -62,6 +178,7 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   openfeign: {
     title: '服务调用与 OpenFeign',
+    interviewQuestions: tutorialInterviewQuestions.openfeign,
     summary: '业务服务通过声明式客户端调用其他服务。OpenFeign 按服务名调用，Spring Cloud LoadBalancer 选择实例。',
     steps: ['把服务拆成独立 Spring Boot 模块；调用方只依赖对方定义的 API 契约。', '在启动类启用 Feign 扫描，并为客户端设置服务名和接口路径。', '配置连接/读取超时；重试和熔断应基于幂等性和业务容忍度启用。'],
     configTitle: 'application.yml：设置客户端超时',
@@ -72,6 +189,7 @@ export const backendLessons: Record<string, BackendLesson> = {
   },
   mysql: {
     title: 'MySQL 与分页 CRUD 接口',
+    interviewQuestions: tutorialInterviewQuestions.mysql,
     summary: '本项目按 Controller、DTO、Service、Mapper、Entity、VO 分层；MyBatis-Plus Mapper 负责数据库 CRUD 和分页。',
     steps: ['请求对象与数据库实体分开，校验输入后再进入业务层。', '所有分页接口用 MybatisPageHelper 统一限制 page/size 并组装 items/total/totalPages；搜索条件仍放在 Wrapper 或 Mapper XML。', '事务放在 Service 的业务边界，异常统一转换为 API 响应。'],
     configTitle: 'application.yml：通过环境变量连接数据库',
@@ -100,6 +218,7 @@ return MybatisPageHelper.<DemoForm>select(
   },
   redis: {
     title: 'Redis 缓存与高可用',
+    interviewQuestions: tutorialInterviewQuestions.redis,
     summary: 'Redis 适用于缓存、短期状态和计数器。持久化、复制和哨兵分别解决数据恢复、读扩展/副本和故障转移。',
     steps: ['单机开发使用 AOF 持久化；生产按数据可恢复要求选择 AOF/RDB 策略并监控磁盘。', '主从复制本身不自动选主；Sentinel 监控主节点并在故障时完成主从切换。', '缓存要设计 TTL、穿透/击穿保护和失效策略；不要将 Redis 当作唯一业务数据库。'],
     configTitle: 'Spring Boot Redis 客户端配置',
@@ -110,6 +229,7 @@ return MybatisPageHelper.<DemoForm>select(
   },
   seckill: {
     title: 'Redis 高并发秒杀示例',
+    interviewQuestions: tutorialInterviewQuestions.seckill,
     summary: '可直接点击下方按钮真实下单：Redis Lua 原子预占库存，MySQL 记录订单，RabbitMQ 异步处理；失败订单通过死信队列释放预占库存。',
     steps: ['Compose 中 Redis 主从与 Sentinel 提供主节点自动发现；IDEA 默认连接本机 Redis，也可选择 sentinel-local。', '活动 1001 的 MySQL seckill_activity 是最终库存账本，初始 100 件；Redis 保存可用库存视图并且不覆盖已有预占。', 'Controller 从 Authentication 读取用户名，Lua 原子检查库存与一人一单并预占 Redis 可用库存。', '服务先写入 PENDING 订单，再以 RabbitMQ publisher confirm 确认消息进入持久化队列。', '消费者使用状态 CAS 防重复消费，再在同一 MySQL 事务内执行“活动库存减一 + 订单改 SUCCEEDED”；条件更新确保最终库存不会小于 0。', '如果 MySQL 已无库存，订单改 FAILED 且数据库不扣库存；消费重试耗尽进入死信后，幂等 Lua 释放 Redis 预占。'],
     configTitle: 'Compose 与 Spring Boot Redis 配置',
@@ -120,6 +240,7 @@ return MybatisPageHelper.<DemoForm>select(
   },
   mq: {
     title: '消息队列与异步处理',
+    interviewQuestions: tutorialInterviewQuestions.mq,
     summary: '消息队列解耦生产者和消费者，适合异步任务、削峰和事件通知；消息可靠性需要生产端确认、持久化和幂等消费共同保证。',
     steps: ['定义稳定的事件契约，消息中包含业务 ID 与事件版本。', '使用确认机制、重试和死信队列处理发送失败与持续失败的消息。', '消费者按业务键实现幂等；跨数据库和 MQ 使用 Outbox 等方案避免双写不一致。'],
     configTitle: 'RabbitMQ 连接配置示例',
@@ -128,8 +249,391 @@ return MybatisPageHelper.<DemoForm>select(
     code: `@Component\nclass OrderEvents {\n  private final RabbitTemplate rabbit;\n  OrderEvents(RabbitTemplate rabbit) { this.rabbit = rabbit; }\n\n  void publishCreated(long orderId) {\n    rabbit.convertAndSend("order.events", "order.created",\n      new OrderCreated(orderId));\n  }\n\n  @RabbitListener(queues = "order.created.queue")\n  void onCreated(OrderCreated event) {\n    // 先检查 eventId 是否已处理，再执行业务\n    notificationService.sendOnce(event.orderId());\n  }\n}`,
     notes: ['Compose 会启动带管理页面的 RabbitMQ，地址 http://localhost:15672，账号 learning，密码 learning_pass。', '秒杀订单使用持久化队列、Publisher Confirm、消费重试、死信队列和 MySQL 状态幂等更新。'],
   },
+  transactions: {
+    title: '资金交易：原子转账、幂等与最终一致性',
+    interviewQuestions: tutorialInterviewQuestions.transactions,
+    summary: '演示账户间转账。MySQL 主账、双边余额、借贷流水和 Outbox 同一事务提交；RabbitMQ 至少一次投递，消费者以 eventId 去重并按账户版本更新异步余额投影。',
+    steps: [
+      '先理解“主账”和“投影”：wallet_account 是资金主账；wallet_balance_projection 是供读场景使用的异步视图。交易成功只代表主账事务已提交，投影短暂落后时前端应显示“同步中”，不能误报主账失败。',
+      'POST /api/transactions/transfers 必须带 Idempotency-Key。数据库唯一索引处理并发重复请求；后端还会对规范化请求内容做 SHA-256，阻止同一个 key 被改成另一笔交易。',
+      'Service 按账户号排序 SELECT ... FOR UPDATE，避免两笔反向转账以不同顺序加锁造成死锁；余额用 DECIMAL/BigDecimal。',
+      '先执行 UPDATE ... WHERE balance >= amount，再更新收款账户。扣款、入账、两条借贷流水、交易成功状态和 Outbox 事件处在同一个 @Transactional 事务中；任何 SQL 异常整体回滚。',
+      '后台 Relay 只把 Outbox 发到 RabbitMQ，收到 Publisher Confirm 才记为 PUBLISHED。进程崩溃可能导致重复投递，所以消费者依赖 wallet_processed_event 唯一 eventId 防重。',
+      '消费者把余额快照写入投影，并比较单调递增的 version 防止旧消息覆盖新余额。对账时比较主账 version 与投影 version；Outbox 保留失败记录并重试。消费失败重试耗尽后进入 learning.wallet.projection.dead，需告警并人工核对/重放。',
+    ],
+    configTitle: '首次运行先初始化演示表',
+    config: `-- account-service 的 spring.sql.init.mode=always 会在服务启动时执行 schema.sql。
+-- 如果只使用 HexHub，可手动执行该文件中的 wallet_* 建表与初始化语句：
+-- backend/account-service/src/main/resources/schema.sql
+-- CREATE TABLE IF NOT EXISTS 与 INSERT IGNORE 可重复执行
+
+-- IDEA 启动：MySQL localhost:3306、RabbitMQ localhost:5672
+-- Compose：服务名 mysql、rabbitmq；账户和密码沿用项目 .env
+-- 演示账户：DEMO-1001 = 1000.00，DEMO-1002 = 500.00
+
+-- 查看主账和异步投影是否追平
+SELECT account_no, balance, version FROM wallet_account;
+SELECT account_no, balance, version FROM wallet_balance_projection;`,
+    codeTitle: '核心真实代码：WalletTransactionService.transfer',
+    code: `@Transactional
+public WalletTransferVo transfer(String key, WalletTransferRequestDto request) {
+  String from = request.fromAccount().trim();
+  String to = request.toAccount().trim();
+  BigDecimal amount = request.amount().setScale(2, RoundingMode.UNNECESSARY);
+  String hash = requestHash(from, to, amount);
+  mapper.insertIdempotencyRecord(key, hash, from, to, amount);
+  TransferRecord transfer = mapper.findTransferByKeyForUpdate(key);
+  if (!hash.equals(transfer.requestHash())) {
+    throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键已用于不同请求");
+  }
+  if (!"PROCESSING".equals(transfer.status())) return toVo(transfer, true);
+
+  String first = from.compareTo(to) < 0 ? from : to;
+  String second = from.compareTo(to) < 0 ? to : from;
+  WalletAccountVo firstLocked = mapper.lockAccount(first);
+  WalletAccountVo secondLocked = mapper.lockAccount(second);
+  if (firstLocked == null || secondLocked == null) {
+    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "演示账户不存在");
+  }
+  if (mapper.debitIfSufficient(from, amount) != 1) {
+    mapper.updateTransferStatus(transfer.id(), "REJECTED");
+    return new WalletTransferVo(transfer.id(), "REJECTED", from, to,
+      amount, false, "余额不足，未扣款");
+  }
+  mapper.credit(to, amount);
+  mapper.insertLedgerEntries(transfer.id(), from, to, amount);
+  WalletAccountVo fromSnapshot = mapper.findAccount(from);
+  WalletAccountVo toSnapshot = mapper.findAccount(to);
+  String eventId = UUID.randomUUID().toString();
+  WalletTransferEvent event = new WalletTransferEvent(eventId, transfer.id(),
+    new WalletTransferEvent.AccountSnapshot(from, fromSnapshot.balance(), fromSnapshot.version()),
+    new WalletTransferEvent.AccountSnapshot(to, toSnapshot.balance(), toSnapshot.version()));
+  mapper.insertOutbox(eventId, transfer.id(), json.writeValueAsString(event));
+  mapper.updateTransferStatus(transfer.id(), "SUCCEEDED");
+  return new WalletTransferVo(transfer.id(), "SUCCEEDED", from, to,
+    amount, false, "交易已提交"); // @Transactional 提交后响应
+}`,
+    extraTitle: 'Outbox 消费：至少一次投递下的幂等更新',
+    extraCode: `@RabbitListener(queues = WalletEventsConfig.QUEUE,
+    containerFactory = "walletProjectionListenerFactory")
+@Transactional
+public void apply(WalletTransferEvent event) {
+  // INSERT IGNORE + event_id 主键：重复消息返回 0，不重复应用
+  if (mapper.markEventProcessed(event.eventId()) == 0) return;
+  // 使用 version 做单调更新，乱序旧消息不会回退投影余额
+  mapper.upsertProjection(event.from().accountNo(),
+      event.from().balance(), event.from().version());
+  mapper.upsertProjection(event.to().accountNo(),
+      event.to().balance(), event.to().version());
+}
+
+// 问题定位：
+// 1. wallet_transfer.status=SUCCEEDED：主交易事务已成功
+// 2. wallet_outbox.status=PENDING：Relay 还未收到 MQ ACK，重试投递
+// 3. outbox=PUBLISHED 但投影版本落后：检查队列、消费者和 DLQ
+// 4. 任何时候以 wallet_account 主账为准；不要用缓存当资金账本`,
+    notes: [
+      '本例为同一 MySQL 数据源内的原子转账 + Outbox 异步投影，不是跨银行清算。多服务资金域应让账户服务拥有唯一主账，使用 Saga/Outbox、补偿、对账和人工异常队列；不能靠分布式锁或“先扣再发 MQ”保证双写原子性。',
+      '余额不足被记为 REJECTED，重复 key 返回原始拒绝结果。若重复 key 携带不同转账参数会返回 409。',
+      'Outbox 是本地事务消息模式：业务记录和待发事件先一起提交，然后可靠转发；消费端仍必须幂等。生产环境还要监控积压、最大重试、死信和人工重放。',
+    ],
+  },
+  'cache-defense': {
+    title: '缓存保护：穿透、击穿、雪崩',
+    interviewQuestions: tutorialInterviewQuestions['cache-defense'],
+    summary: 'Redis 缓存教学接口读取 demo_form：无效 ID 校验 + 短 TTL 空值防穿透，互斥锁和二次检查防热点 key 击穿，随机 TTL 分散批量过期；Redis 故障时回源数据库。',
+    steps: [
+      '穿透：请求一个数据库不存在的 ID，每次都打到 MySQL。先校验 id > 0，再把 NOT_FOUND 空值缓存 30 秒；数据变更后按 key 主动删除/更新缓存。布隆过滤器适合高基数且读多写少场景，本例先展示较容易理解的空值缓存。',
+      '击穿：单个热点 key 到期瞬间涌入大量请求。一个请求通过 Redis SET NX PX 获取短锁，拿锁后再次读缓存，再回源；其他请求等待缓存重建，超过锁 TTL 仍没有缓存则返回 503，保护 MySQL 不被并发回源打垮。',
+      '雪崩：大量 key 在同一时刻过期或 Redis 故障。TTL 加随机抖动打散过期时间；生产还要多级缓存、限流/熔断、热点预热、Redis 高可用与数据库连接池保护。',
+      '先在 MySQL CRUD 页创建一条 demo_form，再到这里输入对应 ID。观察 fromCache、found 字段；连续请求同一 ID 对比命中，查询不存在的 ID 看空值缓存效果。实际生产指标应记录命中率、回源量、锁等待、Redis 错误和 DB 慢查询。',
+    ],
+    configTitle: '缓存 key 与过期策略',
+    config: `# 本例缓存 key
+learning:cache-demo:form:{id}
+
+# 正常结果：基础 300 秒 + 0~119 秒随机抖动
+# 空值：30 秒，防止恶意/错误 ID 持续打穿数据库
+# 互斥锁：SET key:lock token NX PX 3000
+# 解锁：仅当 value 仍等于自己的 token 时执行 DEL
+
+# 失效模式比较
+# Cache Aside：先读 Redis，miss 查 MySQL，再写 Redis（本例）
+# 写操作：提交 MySQL 后删除缓存；失败重试/延迟双删需按业务评估
+# Redis 持久化是可选恢复能力，不代表缓存一定该恢复或数据是权威来源`,
+    codeTitle: '真实实现：缓存 miss 时加锁、二次检查、回源',
+    code: `String cacheKey = "learning:cache-demo:form:" + id;
+try {
+  String cached = redis.opsForValue().get(cacheKey);
+  if (cached != null) return decode(cached, id);
+  String lockKey = cacheKey + ":lock";
+  String token = UUID.randomUUID().toString();
+  Boolean acquired = redis.opsForValue().setIfAbsent(
+      lockKey, token, Duration.ofSeconds(3));
+  if (Boolean.TRUE.equals(acquired)) {
+    try {
+      cached = redis.opsForValue().get(cacheKey); // Double-check
+      if (cached != null) return decode(cached, id);
+      return loadAndCache(id, cacheKey);
+    } finally {
+      redis.execute(UNLOCK, List.of(lockKey), token); // Lua 比较 token 后解锁
+    }
+  }
+  for (int attempt = 0; attempt < 30; attempt++) {
+    try { Thread.sleep(100); }
+    catch (InterruptedException ex) {
+      Thread.currentThread().interrupt(); break;
+    }
+    cached = redis.opsForValue().get(cacheKey);
+    if (cached != null) return decode(cached, id);
+  }
+  throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+      "热点缓存正在重建，请稍后重试");
+} catch (RedisConnectionFailureException ex) {
+  return fromDatabase(id); // Redis 断连时 fail-open
+}`,
+    notes: [
+      '互斥锁要用唯一 token 和 Lua 比较后解锁，不能直接 DEL，否则锁过期后可能误删其他请求刚拿到的新锁。',
+      '本例是教学级 Cache Aside：写接口没有覆盖 demo_form，因此没有假装实现通用缓存失效。实际增加写操作时应先提交数据库，再删缓存，并处理删缓存失败的重试与观测。',
+      '锁失效或 Redis 不可用时的直接回源保留了可用性，但高并发 Redis 故障会冲击 MySQL；生产还需要限流、熔断、隔离舱和降级策略。',
+    ],
+  },
+  elasticsearch: {
+    title: 'Elasticsearch：索引设计与搜索优化',
+    interviewQuestions: tutorialInterviewQuestions.elasticsearch,
+    summary: '可选启动的 Elasticsearch 教学接口，把 MySQL demo_form 批量同步到 ES，展示 text/keyword mapping、多字段召回、排序、浅分页边界和深分页 search_after。重建时先写临时索引，Bulk 成功后原子切换 alias。',
+    steps: [
+      'ES 是搜索读模型，不应取代 MySQL 事务主库。将 MySQL 中可搜索字段投影到 ES，写入成功后通过 Outbox/MQ 异步同步并做好重放与对账。',
+      '在 HexHub 新增表单后，进入本页点击“重建索引”；后端为 name 建立 text + keyword 多字段，description 为 text，createdAt 用 date。',
+      '搜索时用 multi_match 跨 name、description 查询，并用 name^3 提升标题权重；精确筛选/聚合/排序用 keyword 字段，全文检索用 text。',
+      '本示例限制 page/size 和 from 深度，且关闭精确 total hits 统计以减少开销。线上深分页应使用 search_after + 稳定排序（再加唯一 tie-breaker），多页遍历要求查询和排序不变；需要一致快照时配合 PIT。',
+      '中文搜索要评估分词器，标准 analyzer 不保证中文体验。安装/配置 IK 等 analyzer 后建新索引、重建文档再切 alias；mapping 通常不能直接原地改字段类型。',
+    ],
+    configTitle: '可选 Docker Compose 搜索环境',
+    config: `# 在后端环境变量文件 backend/.env 中设为 true
+ELASTICSEARCH_ENABLED=true
+ELASTICSEARCH_URL=http://localhost:9200
+
+# 只启动可选 ES profile（不会默认占用内存）
+docker compose --env-file backend/.env --profile search up -d --build form-service elasticsearch
+
+# Docker 内服务地址：form-service -> http://elasticsearch:9200
+# IDEA 本机运行：ELASTICSEARCH_URL=http://localhost:9200
+# IDEA Run Configuration 还需要设置 ELASTICSEARCH_ENABLED=true
+# 本地演示关闭 security；不可将该配置直接用于公网生产环境
+
+# 重新索引 MySQL 数据
+POST /api/search-demo/reindex
+# 全文搜索
+GET /api/search-demo?keyword=微服务&page=1&size=10`,
+    codeTitle: '真实接口：multi_match + 权重 + 确定性排序',
+    code: `POST /learning-forms/_search
+{
+  "from": 0,
+  "size": 10,
+  "track_total_hits": false,
+  "query": {
+    "multi_match": {
+      "query": "微服务",
+      "fields": ["name^3", "description"],
+      "type": "best_fields"
+    }
+  },
+  "sort": ["_score", "createdAt", "id"]
+}
+
+// Java 使用 RestClient 发出同一 DSL；
+// _bulk 按 NDJSON 批量写入，减少逐条 HTTP 往返。`,
+    extraTitle: '真实重建策略：新索引完成后切换 alias',
+    extraCode: `// 临时版本索引写入所有文档并检查 Bulk errors=false。
+// 查询端始终读 learning-forms alias。
+POST /_aliases
+{
+  "actions": [
+    {"remove":{"index":"learning-forms-old","alias":"learning-forms"}},
+    {"add":{"index":"learning-forms-<uuid>","alias":"learning-forms"}}
+  ]
+}
+
+// Alias 更新是一个原子请求；重建失败时不要切换，旧索引继续服务。
+// 成功后保留旧版本用于回滚，按保留策略清理。`,
+    notes: [
+      '本机开发环境当前固定 Elasticsearch 8.19.26 单节点，Compose profile 名为 search；ES 关闭安全认证仅限本机学习。Elastic 官方文档也将单节点 Docker 部署定位为开发/测试用途。',
+      'text 适合分词全文检索，keyword 适合精确 term/filter、排序和聚合；同一名称可用 multi-fields 同时支持两种需求。',
+      '数据同步存在延迟，搜索结果是最终一致读模型。资金余额、库存这类强一致判断必须访问 MySQL 主账或有明确一致性策略，不能依赖 ES 搜索结果。',
+    ],
+  },
+  jvm: {
+    title: 'JVM 内存调优与 Full GC 排查',
+    summary: '包含可直接用于面试作答的 JVM 核心八股问答，以及 IDEA 实操、GC 日志判读和 Full GC 定位。先讲清原理，再用当前进程指标和 JDK 工具验证；不会通过 System.gc() 或压力分配来伪造问题。',
+    steps: [
+      '先建立基线：IDEA 运行 form-service，打开交互区查看 heap used/max、非堆占用、GC collector 次数和累计耗时。该 API 是进程快照，collector count/time 是进程启动以来累计值，并不等同于 Full GC 次数。',
+      '在 IntelliJ Run Configuration → VM options 打开 G1 和统一 GC 日志。重启服务后，在 Run 控制台搜索 “Pause Full”“To-space exhausted”“Humongous Allocation”“System.gc()” 等关键原因。',
+      '读日志的 before→after：例如 `820M->160M(1024M)` 表示本次前后堆使用量与堆容量。Full GC 后存活量长期递增通常要查对象保留/泄漏；Full GC 后降很多但很快再次发生，优先查分配速率、批量大小和堆上限。',
+      '定位对象来源：`jcmd <pid> GC.heap_info` 看堆概况；用 JFR 记录分配热点；在确认有泄漏后再看 class histogram/heap dump，并用 MAT 的 Dominator Tree 检查是谁持有对象。heap dump 是高影响诊断，可能暂停应用、触发 GC 并占用大量磁盘，只在可控环境执行。',
+      '按证据处理：大批量 byte[]/图片改为流式或分块；无界 Map/本地缓存加容量和过期；ThreadLocal/监听器确保清理；显式 `System.gc()` 先找调用方；堆持续增长再修正留存逻辑。最后才按容器/机器内存重新设 `-Xmx`，为 metaspace、线程栈、direct buffer 和 JVM 本身留出空间。',
+    ],
+    configTitle: 'IntelliJ Run Configuration：VM options（JDK 17）',
+    config: `# 先创建堆转储目录，例如 PowerShell：
+New-Item -ItemType Directory -Force D:\\jvm-dumps
+
+# 粘贴到 form-service 的 Run Configuration → VM options
+-Xms512m
+-Xmx512m
+-XX:+UseG1GC
+-XX:MaxGCPauseMillis=200
+-Xlog:gc*,safepoint=info:stdout:time,uptime,level,tags
+-XX:+HeapDumpOnOutOfMemoryError
+-XX:HeapDumpPath=D:/jvm-dumps/java_pid%p.hprof
+
+# MaxGCPauseMillis 是目标，不是停顿时间保证；先观察日志再调。`,
+    codeTitle: '真实后端接口：读取堆内存和 GC 累计指标',
+    code: `MemoryMXBean memory = ManagementFactory.getMemoryMXBean();
+RuntimeMXBean runtime = ManagementFactory.getRuntimeMXBean();
+MemoryUsage heap = memory.getHeapMemoryUsage();
+MemoryUsage nonHeap = memory.getNonHeapMemoryUsage();
+
+List<JvmGcCollectorVo> collectors =
+    ManagementFactory.getGarbageCollectorMXBeans().stream()
+      .map(gc -> new JvmGcCollectorVo(gc.getName(),
+          gc.getCollectionCount(), gc.getCollectionTime()))
+      .toList();
+
+return new JvmMetricsVo(System.getProperty("java.version"),
+    System.getProperty("java.vm.name"),
+    Runtime.getRuntime().availableProcessors(), runtime.getUptime(),
+    heap.getUsed(), heap.getCommitted(), heap.getMax(),
+    heap.getMax() <= 0 ? null : heap.getUsed() * 100.0 / heap.getMax(),
+    nonHeap.getUsed(), collectors);
+
+// GET /api/jvm-demo/metrics
+// 接口仅读 MXBean，不调用 System.gc()，也不输出敏感数据。`,
+    extraTitle: 'Full GC 现场排查命令（Windows / IDEA）',
+    extraCode: `# 找到 IDEA 启动的 Java PID
+jcmd -l
+
+# 低影响：看堆概况；持续观察 GC 利用率
+jcmd <pid> GC.heap_info
+jstat -gcutil <pid> 1000
+
+# JFR 采样约 2 分钟，查看分配热点和停顿
+jcmd <pid> JFR.start name=fullgc settings=profile duration=120s filename=D:/jvm-dumps/fullgc.jfr
+
+# 有泄漏证据后才执行：会产生较大文件并可能造成明显停顿
+jcmd <pid> GC.class_histogram
+jcmd <pid> GC.heap_dump D:/jvm-dumps/heap.hprof
+
+# 排查 native memory 时，需在启动参数先加 -XX:NativeMemoryTracking=summary
+jcmd <pid> VM.native_memory summary`,
+    notes: [
+      'JDK 17 的 server 环境默认使用 G1；先从默认 G1、合理的 Xmx 和 GC 日志开始。不要一上来设置一长串 G1 内部参数，调参必须依据暂停、分配速率和存活集证据。',
+      'Full GC 不是单一根因：可能来自显式 GC、老年代回收空间不足/疏散失败、超大对象、堆配置太小或对象长期被引用。先看日志中的 cause 和 GC 前后存活量，不能只凭“CPU 高”就换收集器。',
+      'GC MXBean 的 collection count/time 是各收集器累计值，不能直接当 Full GC 统计。区分 Full GC 应读统一日志中的 Pause Full 记录，并关注频率、停顿和回收后存活量。',
+      '生产诊断先用 GC 日志/JFR/指标。heap dump 可能请求 Full GC、暂停服务并包含用户数据；要评估影响、保护文件访问权限并确保磁盘空间。',
+      '常用命令与 G1 日志解释以 Oracle JDK 17 工具文档为准；不要在服务运行中频繁调用 `jcmd GC.run` 来“清理内存”。',
+    ],
+    interviewQuestions: [
+      {
+        question: '1. JVM 运行时数据区有哪些？哪些线程共享，哪些线程私有？',
+        answer: '线程私有：程序计数器、Java 虚拟机栈、本地方法栈。程序计数器记录当前线程执行到的字节码位置；虚拟机栈由栈帧组成，每次方法调用创建栈帧，保存局部变量表、操作数栈、动态链接和返回信息；本地方法栈服务于 Native 方法。线程共享：堆和方法区。堆主要存放对象，是垃圾收集器管理的主要区域；方法区保存类元数据、运行时常量池等，HotSpot 从 JDK 8 起以本地内存中的 Metaspace 实现类元数据存储。各区是规范层的逻辑概念，具体实现会随 JVM 和版本变化。'
+      },
+      {
+        question: '2. 堆、栈、方法区分别存什么？会发生什么 OOM？',
+        answer: '堆通常存放对象实例和数组；栈帧中放方法执行所需的局部变量、操作数等，局部变量中的引用可以指向堆对象；方法区/Metaspace 存放类元数据、方法信息和运行时常量池等。堆持续无法分配对象可能抛 Java heap space；Metaspace 达到上限且无法扩展可能抛 Metaspace；线程不断创建导致本地线程资源耗尽可能出现 unable to create native thread；栈深度过大可能 StackOverflowError。DirectByteBuffer 等直接内存不属于 Java 堆，耗尽时可能报 Direct buffer memory。定位时先确认异常类型和对应内存区，不能见到 OOM 就盲目加大 -Xmx。'
+      },
+      {
+        question: '3. 一个 Java 对象从 new 到可用，经历什么过程？',
+        answer: '先检查类是否已加载、解析和初始化；然后在堆中为对象分配空间。并发环境下分配可通过 TLAB 减少竞争，TLAB 不够时再走共享分配路径。内存分配后对象头等信息初始化为默认值，随后执行构造器中的初始化逻辑。分配可能采用指针碰撞或空闲列表，取决于堆是否规整以及收集器实现。对象地址引用的具体表示还可能受压缩指针等选项影响。'
+      },
+      {
+        question: '4. Java 类加载过程是什么？',
+        answer: '通常分为加载、验证、准备、解析、初始化五个阶段，验证、准备、解析合称连接。加载读取字节码并创建 Class 对象；验证检查格式、语义和字节码安全；准备为静态字段分配空间并设置默认值；解析把常量池中的符号引用转为直接引用（实现可以延迟解析）；初始化执行类初始化器 <clinit>，主要是静态变量显式赋值和静态代码块。之后类进入使用阶段，满足卸载条件时才可能被卸载。'
+      },
+      {
+        question: '5. 双亲委派模型是什么？为什么要有它？',
+        answer: '类加载器收到加载请求时，先委托父加载器尝试加载；父加载器无法完成时，子加载器才尝试。这能避免应用重复定义 java.lang 等核心类，并让核心 API 的来源更可信。它是常见的类加载器组织方式，不是所有加载都必须严格遵循的不可变规则：线程上下文类加载器、模块系统、OSGi、应用服务器和自定义插件框架都可能使用不同委托策略。排查类冲突时要同时看类名和实际 ClassLoader。'
+      },
+      {
+        question: '6. 垃圾回收如何判断对象可以回收？',
+        answer: '主流 JVM 使用可达性分析：从一组 GC Roots 出发沿引用关系遍历，不可达对象才具备被回收的条件。常见 Roots 包括活动线程栈帧中的引用、静态字段引用、JNI 引用、被同步锁持有的对象，以及 JVM 内部引用。不可达不表示立刻回收；对象还可能经过引用处理、并发标记校验或等待下一次回收。finalize 不适合作为资源释放机制，文件、连接等资源应使用 try-with-resources。'
+      },
+      {
+        question: '7. 强、软、弱、虚引用分别有什么区别？',
+        answer: '强引用是普通对象引用，只要从 GC Roots 可达就不会被回收。软引用通常表示内存紧张时可回收的缓存候选，但回收时机受 JVM 策略影响，不适合代替有明确容量和过期规则的缓存。弱引用对象在下一次相关 GC 中发现仅有弱可达时即可回收，常用于 WeakHashMap 等场景。虚引用本身不能取到对象，通常配合 ReferenceQueue 感知对象被回收后的清理时机。资源释放仍应优先采用确定性的关闭机制。'
+      },
+      {
+        question: '8. 常见垃圾回收算法是什么？各有什么取舍？',
+        answer: '标记清除先标记存活对象再清理垃圾，实现简单但可能产生空间碎片；复制算法把存活对象复制到另一块空间，分配快且无碎片，但需要预留复制空间；标记整理将存活对象移到一端，再清理边界外空间，减少碎片但移动成本较高。分代收集基于对象生命周期差异，在年轻代使用适合高回收率的策略，在老年代使用适合较高存活率的策略。现代收集器会组合这些思路，不能把某个算法简单等同于一个收集器。'
+      },
+      {
+        question: '9. Minor GC、Major GC、Mixed GC、Full GC 有什么区别？',
+        answer: 'Young/Minor GC 通常回收年轻代；Major GC 常被用来描述老年代回收，但不同资料和实现中定义不完全一致；G1 的 Mixed GC 会在年轻代之外，选择部分收益较高的老年代 Region 一并回收；Full GC 通常指覆盖整个堆或更大范围、停顿代价较高的回收过程。术语并非所有收集器都严格统一，面试时应说明所讨论的收集器，并以该 JVM 的 GC 日志事件为准。'
+      },
+      {
+        question: '10. Stop-The-World 是什么？并发 GC 是否完全没有停顿？',
+        answer: 'Stop-The-World（STW）是 GC 等操作需要暂停应用线程的阶段。并发收集器会让部分标记、整理等工作与应用线程并行，缩短某些停顿，但仍可能有初始标记、最终标记、根扫描或转移暂停等 STW 阶段。并发工作还会消耗 CPU，并可能产生浮动垃圾或需要额外预留空间。选型要综合停顿目标、吞吐量、堆大小、CPU 余量和服务 SLO，不能把“并发”理解成零停顿。'
+      },
+      {
+        question: '11. G1 的核心思路是什么？适合什么场景？',
+        answer: 'G1 把堆切分为多个 Region，逻辑上仍有年轻代和老年代；它追踪各 Region 的存活和回收成本，在满足目标停顿时间的前提下优先收集收益较高的区域。G1 有并发标记、年轻代回收和 Mixed 回收阶段，并使用 Remembered Set 跟踪跨 Region 引用。它适用于较大堆、希望控制停顿的通用服务，但停顿目标是预测目标而非保证。Region 中对象占用达到约半个 Region 的大对象按 Humongous 对象处理，可能增加连续 Region 分配压力。'
+      },
+      {
+        question: '12. CMS、Parallel、G1、ZGC 怎么选？',
+        answer: 'Parallel GC 偏向吞吐量，适合批处理或停顿容忍度较高的服务；G1 是 JDK 17 服务端常用的均衡选择；ZGC 面向低停顿目标，可在支持的 JDK 与平台上评估，但要测量吞吐、内存和 CPU 成本。CMS 曾以并发低停顿为特点，但已从较新的 JDK 移除，JDK 17 不可用。不能只按堆大小套答案，应以目标延迟、吞吐、硬件、JDK 版本和真实压测数据比较。'
+      },
+      {
+        question: '13. 什么是 Full GC？为什么它通常需要重点关注？',
+        answer: 'Full GC 通常是覆盖全堆或更大范围的回收/整理，可能伴随明显 STW，且扫描和整理成本可能随存活对象数量上升。但 Full GC 不是所有收集器都完全相同的统一实现术语，具体事件要读 GC 日志。偶发一次 Full GC 不必然代表故障；应结合频率、停顿分位数、GC 前后存活量、请求延迟和资源利用率判断。'
+      },
+      {
+        question: '14. Full GC 常见原因有哪些？',
+        answer: '常见原因包括：老年代空间不足或晋升对象无法容纳；并发标记/疏散失败，例如日志出现 To-space exhausted；大量或连续分配的大对象增加空间压力；堆配置小于实际存活集与峰值需求；显式 System.gc() 或第三方库触发；类元数据空间压力导致回收尝试；长期持有对象导致存活集持续增大。具体原因不能只凭猜测，应看对应 JDK 的 GC 日志 cause、回收前后占用和对象分配/引用证据。'
+      },
+      {
+        question: '15. 如何从 GC 日志判断是否内存泄漏？',
+        answer: '先启用统一 GC 日志，观察每次回收前后堆占用、暂停时间、触发原因和回收频率。若 Full/老年代回收后的存活基线在稳定负载下持续上升，且多轮 GC 后仍不回落，应怀疑对象被意外持有；如果回收后占用明显下降但很快因高分配速率再次上升，更像分配压力或峰值批量过大。还要排除流量增长、缓存预热、部署变化和堆配置变化。用 JFR 找分配来源，用 heap dump 对比对象数量和 Dominator Tree 找引用链，最后修复持有者并在同等负载下复测。'
+      },
+      {
+        question: '16. 生产出现 Full GC，推荐的排查顺序是什么？',
+        answer: '第一，确认影响：暂停时间、发生频率、错误率和延迟。第二，收集时间线：GC 统一日志、JVM/容器内存、请求量和发布记录。第三，读 GC 原因及前后堆占用，判断是分配压力还是回收后存活量高。第四，用 JFR、分配采样、线程/类指标逐步缩小范围；必要时在评估暂停、磁盘和隐私风险后采集 class histogram 或 heap dump。第五，定位对象分配路径或引用链并修复。第六，在相同压测下验证，比较 GC 暂停、存活集、吞吐和业务延迟。避免一上来重启、频繁手动 GC 或直接改一堆参数导致证据丢失。'
+      },
+      {
+        question: '17. 内存泄漏和内存溢出有什么区别？',
+        answer: '内存泄漏是对象已无业务用途，却仍被引用链持有，导致不能回收；内存溢出是某个内存区域无法满足分配而抛出错误。泄漏可能最终引发堆 OOM，但高峰流量、超大批次、堆过小、线程过多或直接内存耗尽也会 OOM，并非都属于泄漏。诊断要看 OOM 类型、堆曲线、GC 后存活基线和对象引用路径。'
+      },
+      {
+        question: '18. JVM 调优通常先调哪些参数？',
+        answer: '先确认 JDK、容器内存限制、服务延迟/吞吐目标和基线，再选择收集器。常用参数包括 -Xms/-Xmx 控制初始/最大堆，-Xlog:gc* 启用 GC 统一日志，-XX:+HeapDumpOnOutOfMemoryError 与 -XX:HeapDumpPath 配置 OOM 时的转储。G1 的 -XX:MaxGCPauseMillis 是期望目标，不是硬保证。堆大小应给 Metaspace、线程栈、直接内存、JIT 和本地库留出容器余量。每次只改少量参数，用同一负载比较延迟、吞吐、GC 和进程 RSS。'
+      },
+      {
+        question: '19. -Xms 和 -Xmx 设置成一样有什么优缺点？',
+        answer: '相同设置可减少堆动态扩缩造成的不确定性，常见于有明确容量预算的服务；代价是进程启动后可能更早提交较大的堆，降低同机密度，并不意味着整个堆立即全部驻留物理内存。容器环境需要同时看 JVM 对容器限制的识别、RSS 和其他本地内存开销，不能把 -Xmx 直接设成容器总内存。开发环境可以先用较小且明确的值，生产值需由压测和容量预算确定。'
+      },
+      {
+        question: '20. 为什么不建议用 System.gc() 解决 Full GC 或内存占用？',
+        answer: 'System.gc() 只是向 JVM 请求执行 GC，不能保证立即回收，更不能释放仍被引用的对象。它可能触发代价较高的回收停顿，反而恶化延迟；频繁调用还会干扰收集器策略。应找出对象为什么仍可达、是否有无界缓存或批量处理，再修复生命周期和容量控制。除非有经过评估的特殊场景，否则不要把显式 GC 当作业务代码的内存管理方案。'
+      },
+      {
+        question: '21. 怎么回答“Full GC 后内存还是很高”这个问题？',
+        answer: '先确认日志中的回收范围和 GC 是否成功完成，再比较回收前后的堆占用。如果 Full GC 后仍高，说明大量对象仍可达或堆容量配置/对象规模需要进一步评估；它本身不能直接证明泄漏。用 heap dump 或类直方图识别占用对象，再通过 MAT 的 Dominator Tree 和 GC Roots 路径找持有者；重点检查静态集合、缓存、监听器、ThreadLocal、会话、队列和未关闭任务。若是合理的大存活集，评估数据模型、缓存上限、批次和容量；修复后复测回收后基线。'
+      },
+      {
+        question: '22. 什么是 TLAB？它和对象分配有什么关系？',
+        answer: 'TLAB（Thread-Local Allocation Buffer）是堆中为每个线程预留的一小块分配缓冲区。线程能在自己的 TLAB 内快速分配小对象，减少多个线程竞争共享堆分配指针的同步开销。TLAB 空间不足时，JVM 可申请新的 TLAB 或转到共享分配路径。它优化的是分配路径，不是独立的内存区域或垃圾收集器；不要在缺少分配分析时随意调整 TLAB 参数。'
+      },
+      {
+        question: '23. 什么是逃逸分析和标量替换？',
+        answer: '逃逸分析尝试判断对象是否会逃出方法或线程的可见范围。JIT 若证明对象不逃逸，可能进行锁消除、标量替换等优化；标量替换可能把对象字段拆成局部值，从而避免实际对象分配。它是运行时编译器的优化，不应依赖它来保证对象一定不进入堆，也不应把“栈上分配”当成所有局部对象的固定事实。是否生效要结合 JIT 编译、代码形态和运行数据分析。'
+      },
+      {
+        question: '24. OOM 时如何保留现场？',
+        answer: '可配置 -XX:+HeapDumpOnOutOfMemoryError 和 -XX:HeapDumpPath=/可控磁盘路径/heap.hprof，并确保磁盘容量、权限、保留策略和敏感数据保护。GC 日志应持续采集到集中日志或文件；JFR 可按需保留环形记录或在异常时转储。堆转储可能非常大、造成明显停顿，并包含业务数据，不应未经评估直接在高峰生产执行。若怀疑 native memory，还要结合进程 RSS、线程数、NMT（需启动时开启）和容器指标。'
+      },
+    ],
+  },
   logging: {
     title: '日志、审计与链路追踪',
+    interviewQuestions: tutorialInterviewQuestions.logging,
     summary: '使用结构化日志和统一关联 ID 串起 Gateway 与微服务调用；业务审计记录操作主体和结果，但避免写入密码、令牌等敏感信息。',
     steps: ['日志输出到 stdout，由容器平台采集；按环境配置级别和滚动策略。', 'MDC 放入 traceId，Feign 调用传递 trace header，日志平台按 traceId 检索。', '审计日志记录谁在何时对什么资源执行何操作以及结果，注意脱敏和访问控制。'],
     configTitle: 'logback-spring.xml：控制台结构化日志',
@@ -140,6 +644,7 @@ return MybatisPageHelper.<DemoForm>select(
   },
   deploy: {
     title: 'Nginx、Docker 与 Kubernetes 部署',
+    interviewQuestions: tutorialInterviewQuestions.deploy,
     summary: '本地用 Docker Compose 编排开发依赖和服务；线上可用 Nginx 做边缘代理，再由 Kubernetes 管理容器副本和滚动更新。',
     steps: ['镜像只打包应用，密码等配置通过环境变量或 Secret 注入。', 'Kubernetes Deployment 管理副本和升级，Service 提供集群内稳定地址，ConfigMap 保存非敏感配置。', ' readinessProbe 确保应用就绪后接流量，requests/limits 控制资源使用。'],
     configTitle: 'Nginx 反向代理示例',
@@ -147,6 +652,17 @@ return MybatisPageHelper.<DemoForm>select(
     codeTitle: 'Kubernetes Deployment 与 Service',
     code: `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: account-service\nspec:\n  replicas: 2\n  selector:\n    matchLabels: { app: account-service }\n  template:\n    metadata:\n      labels: { app: account-service }\n    spec:\n      containers:\n        - name: app\n          image: learning/account-service:0.2.0\n          ports: [{ containerPort: 8082 }]\n          readinessProbe:\n            httpGet: { path: /actuator/health, port: 8082 }\n---\napiVersion: v1\nkind: Service\nmetadata: { name: account-service }\nspec:\n  selector: { app: account-service }\n  ports: [{ port: 8082, targetPort: 8082 }]`,
     notes: ['仓库 Compose 配置用于本机一键启动当前学习环境；Kubernetes 清单展示生产部署的基础对象，还需配套 Ingress、Secret、资源配额与监控。'],
+  },
+  'ai-rag': {
+    title: 'AI 对话与 RAG：上下文、异步知识导入和联网兜底',
+    interviewQuestions: tutorialInterviewQuestions['ai-rag'],
+    summary: 'Vue 页面经 Gateway/Nacos 调用 ai-service 与 knowledge-service；RabbitMQ 异步导入 Dify 知识库，聊天使用受限历史窗口、Dify 检索和可选 Tavily 兜底。',
+    steps: ['读 docs/ai-rag-stage-2.md 的时序图，先区分 Chat API Key、Knowledge API Key 和 Tavily Key。', '复制 .env.example 为本机 .env 并填自己的 Dify；设置 DIFY_DATASET_IDS 后聊天才会执行 Dify 数据集召回。', '已有数据库执行 backend/ai-service 与 backend/knowledge-service 的 schema.sql；理解 ai_conversation、knowledge_ingestion_job、knowledge_source 的用途。', 'IDEA 启动 KnowledgeServiceApplication 8085，再重启 Gateway 8081 读取 /api/knowledge/**；登录前端进入“功能示例 → Dify 知识库”。', '上传图片/Excel/PDF、提交公网网页，查看 QUEUED→PROCESSING→INDEXING→SUCCEEDED 状态；图片 OCR 能力取决于 Dify parser/多模态模型。', '微博仅导入有授权的正文/API；配置 WEIBO_API_URL、WEIBO_ACCESS_TOKEN、WEIBO_DATASET_ID 后验证近月同步、postId 去重与 90 天过期清理。', '打开 AI 对话编辑问题并切分支；每轮只注入最近 AI_CONTEXT_MAX_MESSAGES 条和 AI_CONTEXT_MAX_CHARS 字符，知识库低分时才查 Tavily。'],
+    configTitle: '服务端环境变量（IDEA Run Configuration / Compose .env）',
+    config: `DIFY_BASE_URL=http://localhost/v1\nDIFY_CHAT_API_KEY=app-...\nDIFY_KNOWLEDGE_API_KEY=dataset-...\nDIFY_DATASET_IDS=dataset-uuid\nAI_CONTEXT_MAX_MESSAGES=12\nAI_CONTEXT_MAX_CHARS=16000\nTAVILY_API_KEY=\nWEIBO_API_URL=\nWEIBO_ACCESS_TOKEN=\nWEIBO_DATASET_ID=`,
+    codeTitle: '真实接口代码：文件进入异步索引队列',
+    code: `@PostMapping(value = "/documents/upload",\n    consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\npublic Map<String, Object> upload(Principal principal,\n    @RequestParam String datasetId,\n    @RequestPart("file") MultipartFile file) {\n  return ingestion.submitFile(\n      principal.getName(), datasetId, file);\n}\n\n// Controller 只做 HTTP 编排；Service 校验并写任务表，再投递 RabbitMQ。`,
+    notes: ['完整对话保存在 MySQL；仅最近窗口进入模型，减少无限上下文的延迟与成本。', '知识库图片/OCR、PDF 和 Excel 的解析由 Dify 所选 parser/多模态模型提供；本项目负责受限上传、异步任务和状态追踪。', 'Tavily 是可选外部搜索 API；必须配置自己的 Key。微博不会爬取登录页面，月同步只调用显式配置的授权 JSON API。', 'Dify/Tavily/微博凭据没有配置时仅验证本地服务、鉴权与防 SSRF，不能将其说成真实检索已跑通。'],
   },
 };
 
@@ -184,7 +700,7 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     exercises: ['新增一个 /api/demo/** 路由并指向新服务名。', '解释浏览器只需要访问 Gateway 端口的原因。'],
   },
   openfeign: {
-    files: ['backend/form-service/src/main/java/com/learning/cloud/client/AccountRbacClient.java', 'backend/form-service/src/main/java/com/learning/cloud/security/FormJwtAuthFilter.java', 'backend/account-service/src/main/java/com/learning/cloud/controller/InternalRbacController.java', 'backend/form-service/src/main/java/com/learning/cloud/FormServiceApplication.java'],
+    files: ['backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java', 'backend/form-service/src/main/java/com/learning/cloud/security/FormJwtAuthFilter.java', 'backend/account-service/src/main/java/com/learning/cloud/controller/InternalRbacController.java', 'backend/form-service/src/main/java/com/learning/cloud/FormServiceApplication.java'],
     verify: ['从网关调用表单 API，检查 form-service 是否能从 account-service 读取当前权限。', '临时停止账号服务，观察 Feign 超时错误，再恢复服务。', '检查两个服务日志的请求路径和内部 token 校验。'],
     pitfalls: ['@FeignClient 的 name 是 Nacos 服务名，不是 localhost URL。', '内部服务调用也要鉴权；不能把内部 token 放进浏览器。'],
     exercises: ['增加一个只读内部接口并用 Feign 调用，定义清楚 DTO 返回类型。', '为 Feign 增加超时配置并说明超时与重试的区别。'],
@@ -213,6 +729,30 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     pitfalls: ['仅调用 convertAndSend 不等于消息已被消费。', '生产端确认、消费者 ACK、重试、死信和幂等是不同环节。'],
     exercises: ['定义带 eventId 的订单事件并说明重复消费如何避免重复业务。', '画出 Outbox 表、消息发布器和消费者之间的重试流程。'],
   },
+  transactions: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/WalletTransactionController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletTransactionService.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/WalletTransactionMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/WalletAccount.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletOutboxRelay.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletProjectionConsumer.java', 'backend/form-service/src/main/java/com/learning/cloud/config/WalletEventsConfig.java', 'backend/account-service/src/main/resources/schema.sql'],
+    verify: ['启动 account-service 会自动执行 schema.sql；如果你只连接 HexHub，则运行该文件中的 wallet_* 建表语句。', '登录后访问本页，DEMO-1001 向 DEMO-1002 转账 10.00；余额总和应仍为 1500.00，两条 ledger 一扣一入。', '点击“重复发送上次请求”，应返回同一 transferId 且余额不再变化；相同 key 换金额应得到 409。', '停止 MQ 或 form-service 后再转账：主账成功时 outbox 保持 PENDING/PUBLISHING；恢复服务后投递并追上 projection。', '查看 wallet_account.version 与 wallet_balance_projection.version 最终相同；重复消费同一 eventId 不应重复应用；重试耗尽时检查 RabbitMQ 死信队列。'],
+    pitfalls: ['跨服务调用无法靠一个 @Transactional 自动覆盖两个数据库和 RabbitMQ。', '资金使用 DECIMAL，不用 float/double；更新余额要条件 SQL、行锁和不可变流水。', '不要把“消息已发出”当作 MQ 已接收；检查 Publisher Confirm、Outbox 状态和消费者日志。'],
+    exercises: ['增加每日转账限额并在账户锁内校验；并发跑多笔转账后检查所有账户余额总和。', '写一个只读对账 SQL，比较每个账户主账余额与 ledger 汇总，并把差异写入人工处理表。'],
+  },
+  'cache-defense': {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/CacheDemoController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/CacheDefenseService.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', 'backend/form-service/src/main/resources/application.yml', 'compose.yaml'],
+    verify: ['使用有效 demo_form.id 连续请求本页交互区；第一次 fromCache=false，之后应命中缓存。', '使用不存在但为正数的 id，观察 found=false；重复查询仍走短 TTL 空值。', '用 id=0 验证请求在服务端被拒绝，不访问 MySQL。', '并发请求同一个刚过期 key，确认一个请求持锁回源，其他请求等待；锁 TTL 内仍未重建则得到 503，MySQL 不会被所有请求同时打穿。', '停止 Redis 后观察 fail-open 回源，同时注意高并发情况下生产需要限流/熔断。'],
+    pitfalls: ['缓存空值要短 TTL，避免新插入数据被长期隐藏；新增/更新后要主动失效。', '雪崩与击穿不是一种问题：随机 TTL 缓解集中失效；互斥/逻辑过期解决单热点失效。', 'Redis 故障 fail-open 不等于无风险，会把负载转给 MySQL。'],
+    exercises: ['增加逻辑过期 stale-while-revalidate，再与互斥锁方案比较延迟与一致性。', '给缓存添加命中率、回源量和锁等待指标，并设置数据库保护限流。'],
+  },
+  elasticsearch: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/ElasticsearchDemoController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/ElasticsearchDemoService.java', 'backend/form-service/src/main/resources/application.yml', 'backend/gateway-service/src/main/resources/application.yml', 'compose.yaml'],
+    verify: ['在 backend/.env 设置 ELASTICSEARCH_ENABLED=true，再执行 docker compose --env-file backend/.env --profile search up -d --build form-service elasticsearch。', '用 curl http://localhost:9200/_cluster/health 或浏览器确认本地 ES 可访问。', '登录学习页点击“从 MySQL 重建索引”，在表单页新建一条记录，再次重建。', '搜索标题关键词，查看命中片段与 score；试 page=1001 验证深分页被后端拒绝。', '验证 ES 未启动时其余微服务仍能正常启动；搜索请求显示明确的依赖错误。'],
+    pitfalls: ['ES 可重建，MySQL 是源数据；mapping 变更用新索引重新灌数并通过 alias 原子切换。', '本机关闭 ES 安全验证只为演示；生产必须启用认证、TLS、网络隔离和快照。', '标准分词器对中文不一定合适；中文分词、同义词和拼写纠错都要用真实搜索词评估。'],
+    exercises: ['添加 status keyword filter 和日期 range filter，设计避免 fielddata 的 mapping。', '实现 PIT + search_after 深分页，并保证排序字段包含唯一 tie-breaker。', '设计 Outbox 到 ES 的消费者和全量/增量对账流程。'],
+  },
+  jvm: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/JvmMetricsController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/JvmMetricsService.java', 'backend/form-service/src/main/java/com/learning/cloud/vo/JvmMetricsVo.java', 'backend/form-service/src/main/java/com/learning/cloud/vo/JvmGcCollectorVo.java', 'backend/gateway-service/src/main/resources/application.yml'],
+    verify: ['IDEA 的 form-service VM options 加入 GC 日志选项并重启；确认 Run 控制台开始输出 GC/ safepoint 日志。', '登录后打开 JVM 教程页，点击刷新指标；核对 Java 版本、最大堆、当前堆和各 collector 累计 count/time。', '执行 jcmd -l 找到 form-service PID，再运行 jcmd <pid> GC.heap_info 与 jstat -gcutil <pid> 1000。', '开始 JFR 后用 JDK Mission Control 查看分配热点；对照 GC 日志中的 Pause Full 原因和回收后存活量分析。', '确认请求 GET /api/jvm-demo/metrics 只返回监控指标，不会主动执行 GC。'],
+    pitfalls: ['MxBean collector 时间和次数不是 Full GC 统计；Full GC 要从 `-Xlog:gc*` 日志识别。', 'heap dump/class histogram 有显著性能影响，先 JFR 和日志缩小范围，再在低峰/测试环境执行。', '容器 Xmx 不能等于容器总内存；线程栈、metaspace、direct memory、JIT 和 native 库都要留空间。'],
+    exercises: ['记录一段稳定流量的 GC 基线，再对比一次批量导入，分析分配速率和回收后存活量变化。', '用 JFR 找到一次高分配路径，将其改成分页/流式处理，然后比较暂停时间和堆峰值。', '为 Full GC 告警设计基于次数、停顿总时长和回收后老年代占用的组合阈值，避免单次 Full GC 就误报。'],
+  },
   logging: {
     files: ['backend/form-service/src/main/java/com/learning/cloud/controller/OperationLogController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/OperationLogServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/OperationLog.java', 'frontend/apps/web-antd/src/views/learning/module.vue'],
     verify: ['完成一次秒杀，在当前页面的日志表格查询“秒杀下单”。', '翻页、按用户或操作关键词搜索并核对 total。', '使用无 user:list 权限的账号调用 GET /api/logs，确认返回 403。'],
@@ -224,6 +764,12 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     verify: ['先运行 docker compose config 检查 YAML，再启动基础设施。', '镜像构建前确认 Docker Desktop 正常且基础镜像可拉取。', '用健康检查与端口确认服务启动，不要只看容器处于 running。'],
     pitfalls: ['Compose 服务间连接用服务名；宿主机 IDEA 连接使用 localhost。', 'down -v 会删除命名卷数据库数据。', 'Dockerfile 构建需要访问 Maven 与基础镜像仓库。'],
     exercises: ['给服务添加 healthcheck 和 restart policy。', '为 Kubernetes Deployment 增加 requests/limits 与 Secret 环境变量。'],
+  },
+  'ai-rag': {
+    files: ['backend/gateway-service/src/main/resources/application.yml', 'backend/account-service/src/main/java/com/learning/cloud/controller/MenuController.java', 'backend/ai-service/src/main/java/com/learning/cloud/controller/AiChatController.java', 'backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java', 'backend/ai-service/src/main/java/com/learning/cloud/vo/ChatSourceVo.java', 'backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java', 'backend/ai-service/src/main/resources/schema.sql', 'backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/config/KnowledgeQueueConfig.java', 'backend/knowledge-service/src/main/resources/schema.sql', 'frontend/apps/web-antd/src/views/ai/chat.vue', 'frontend/apps/web-antd/src/views/ai/knowledge.vue'],
+    verify: ['GET /api/knowledge/connection 显示 configured 字段但绝不返回密钥。', '本机测试过 Gateway 转发到 knowledge-service，未登录为 401；公网 URL 指向 127.0.0.1 时返回 400。', '配置 Dify 后上传文档，观察 QUEUED→PROCESSING→INDEXING→SUCCEEDED；Rabbit 重试失败最终进入 DLQ。', '设置 DIFY_DATASET_IDS 和 Knowledge API Key 测试命中；低于 RAG_MIN_SCORE 时检查 Tavily 来源和网页 URL。', '停止回答保存部分内容；继续生成；编辑旧问题后切换新旧分支验证历史不覆盖。', '用授权微博测试只拉近一个月、重复 postId 不创建新任务、过 90 天后删除 Dify document。'],
+    pitfalls: ['Dify Chat Key、Dify Knowledge Key、Tavily Key 作用不同；都只配置在服务端。', '图片 OCR 由知识库 parser/多模态索引模型负责；仅上传图片文件不等于自动完成 OCR。', '网页抓取要防 SSRF、限制重定向/响应大小/超时；微博只能接授权接口，不能抓 cookie 或登录页。', '外部 API 不可用时要显示任务/检索错误；不要伪造答案或把 indexing 任务直接标记成功。'],
+    exercises: ['给检索到的引用加来源持久化和消息详情展示，并比较 cosine score threshold 对 precision/recall 的影响。', '将最近消息窗口升级成可配置 token 预算与滚动摘要，并测试编辑分支的摘要边界。', '给 Rabbit DLQ 页面增加失败原因、重放和审计权限。'],
   },
 };
 
