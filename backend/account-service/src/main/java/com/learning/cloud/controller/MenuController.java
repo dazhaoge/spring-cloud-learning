@@ -34,6 +34,7 @@ public class MenuController {
         lesson("LearningCacheDefense", "cache-defense", "缓存穿透、击穿与雪崩", "/learning/module", "lucide:shield-alert"),
         lesson("LearningElasticsearch", "elasticsearch", "Elasticsearch 搜索优化", "/learning/module", "lucide:search"),
         lesson("LearningJvm", "jvm", "JVM 调优与 Full GC 排查", "/learning/module", "lucide:activity"),
+        lesson("LearningConcurrency", "concurrency", "Java 并发与线程池", "/learning/module", "lucide:workflow"),
         lesson("LearningLogging", "logging", "日志与链路追踪", "/learning/module", "lucide:scroll-text"),
         lesson("LearningAiRag", "ai-rag", "AI 对话与 RAG 后端", "/learning/module", "lucide:brain-circuit"),
         lesson("LearningDeploy", "deploy", "Nginx、Docker 与 Kubernetes", "/learning/module", "lucide:container"));

@@ -12,10 +12,29 @@ export interface BackendLesson {
   frontendCode?: string;
   showRbacFlow?: boolean;
   interviewQuestions?: { question: string; answer: string }[];
+  interviewSummary?: string;
   notes: string[];
 }
 
 const tutorialInterviewQuestions: Record<string, { question: string; answer: string }[]> = {
+  concurrency: [
+    { question: '高并发系统主要面对哪些问题？', answer: '高并发不是单纯“线程开得多”，而是在有限 CPU、内存、连接和下游容量下处理大量并发请求。典型问题包括共享状态竞争、线程切换开销、数据库连接耗尽、热点数据争用、排队延迟、超时重试造成的流量放大和部分失败。应先用指标定位瓶颈，再选择限流、排队、并行化、缓存或异步化，不能先盲目增加线程。' },
+    { question: '线程安全是什么？常见实现方式有哪些？', answer: '线程安全是多个线程同时访问共享状态时，程序仍满足预期不变量，不出现数据竞争、丢失更新或观察到不一致状态。常见方式是避免共享（不可变对象、局部变量）、使用并发容器/原子类、对临界区加锁，或把状态交给数据库事务等外部权威组件。锁范围应尽量小且有明确不变量，不能只在一个读或写操作上加锁而忽略整个复合操作。' },
+    { question: 'Java 内存模型的可见性、有序性、原子性分别是什么？', answer: '原子性指操作不可被观察为部分执行；可见性指一个线程的写入何时对另一线程可见；有序性指编译器、JIT 和 CPU 重排后仍满足语言定义的约束。Java 内存模型通过 synchronized、volatile、final 安全发布和并发工具类规定 happens-before 关系。普通字段的先写后读不自动构成线程间同步。' },
+    { question: 'volatile 能保证什么，不能保证什么？', answer: 'volatile 写与后续读取建立可见性和一定的有序性语义，适用于状态标志、停止信号等简单场景。它不保证复合操作原子性，例如 count++ 由读、加、写组成，即使 count 是 volatile 并发时仍会丢失更新。计数可用 AtomicLong/LongAdder，多个字段需要共同维持不变量时通常用锁或不可变快照。' },
+    { question: 'synchronized 和 ReentrantLock 有什么区别？', answer: '两者都可提供互斥与内存可见性。synchronized 语法简单，支持自动释放和重入，适合常见临界区；ReentrantLock 提供可中断获取、限时尝试、公平策略和多个 Condition 等能力，但必须在 finally 中 unlock。不能笼统说显式锁一定更快，现代 JVM 会优化内置锁，选择依据应是所需语义和可维护性。' },
+    { question: 'CAS 是什么？ABA 问题怎么处理？', answer: 'CAS（Compare-And-Set）比较内存值是否仍等于预期值，若相等则原子替换，适合实现无锁更新和 Atomic 类。它可能在高竞争下反复自旋，也会遇到 ABA：值从 A 变 B 再变回 A，CAS 误以为期间没有变化。可用 AtomicStampedReference/带版本号状态解决；复杂不变量优先考虑锁，避免无谓自旋。' },
+    { question: 'AQS 是什么？它如何支撑锁和同步器？', answer: 'AQS（AbstractQueuedSynchronizer）是 Java 并发包中构建锁和同步器的框架。它维护同步状态和等待线程队列，竞争失败的线程可排队等待，释放时唤醒后继；独占与共享模式适用于不同同步语义。ReentrantLock、Semaphore、CountDownLatch 等基于类似机制实现。面试需要说明其作用与排队思想，不必误称所有同步工具都完全依赖同一队列路径。' },
+    { question: 'ThreadLocal 的用途和内存泄漏风险是什么？', answer: 'ThreadLocal 给每个线程关联一份独立值，常用于请求上下文、MDC 或非线程安全对象隔离。线程池线程会长期复用，如果任务结束不调用 remove，旧值可能被后续请求读到；ThreadLocalMap 的 key 弱引用并不能立即释放 value。应在 try/finally 中清理，异步线程和 CompletableFuture 还要显式传递或重建上下文。' },
+    { question: '为什么生产代码通常使用线程池而不是每个请求新建线程？', answer: '创建线程有栈内存、调度和上下文切换成本；无限创建可能耗尽内存、线程句柄或操作系统资源。线程池复用工作线程，并通过并发数、队列和拒绝策略形成资源边界与背压。但线程池不能无限堆积任务，也不能让 CPU、数据库连接和下游请求被线程数量掩盖。' },
+    { question: 'ThreadPoolExecutor 的核心参数有哪些？', answer: '七个核心参数是 corePoolSize、maximumPoolSize、keepAliveTime、TimeUnit、workQueue、ThreadFactory、RejectedExecutionHandler。任务到来时通常先补足核心线程，再入队；队列满后才扩到最大线程，仍无法接收时执行拒绝策略。参数之间相互影响，例如无界队列会使 maximumPoolSize 基本不起扩容作用，并可能积压到内存耗尽。' },
+    { question: '线程池的任务队列和拒绝策略怎么选？', answer: '有界 ArrayBlockingQueue 能限制积压并形成背压；无界 LinkedBlockingQueue 看似少拒绝，实际可能无限增长延迟和内存。SynchronousQueue 不存任务，适合直接移交并快速扩线程但必须设最大值。AbortPolicy 明确抛拒绝异常，调用方可返回繁忙/降级；CallerRunsPolicy 用调用线程执行以减速上游，但可能把 HTTP 线程拖慢且关闭状态下任务会被丢弃，必须理解后再用。Discard 类策略只适合明确允许丢弃的非关键任务。' },
+    { question: '线程池大小如何估算？CPU 密集和 IO 密集有什么差别？', answer: 'CPU 密集任务线程数通常接近可用 CPU 核数，过多只增加上下文切换；IO 密集任务等待时间较多，可适当增加并发，但上限受数据库连接、远程服务容量、内存和延迟预算限制。常见经验公式只能作为压测起点，不是生产结论。要区分每个任务占用的 CPU、等待比例和外部并发配额，再通过吞吐、P95/P99、队列等待时间和拒绝率调整。' },
+    { question: '如何监控和调优线程池？', answer: '至少监控 activeCount、poolSize、最大线程数、队列容量/深度、任务完成数、拒绝数、任务执行时长和排队时长，并关联下游连接池与请求延迟。先判断是线程不足还是下游慢：队列持续增长而 DB 连接已满时加线程会更糟。通过容量压测调节有界队列和最大并发，设置告警阈值、超时、降级和扩容/限流动作，并验证关闭时未完成任务的处理。' },
+    { question: 'CompletableFuture 有哪些常见坑？', answer: '默认 async 方法可能使用 ForkJoinPool.commonPool，它是进程级共享池，不适合阻塞式数据库或 HTTP 调用；应传入按用途隔离、容量受控的 executor。thenApply 与 thenCompose 的区别在于后者可扁平化异步阶段；多个独立任务可 allOf 后汇总。异常要用 exceptionally/handle 等显式处理，并为整个链设置超时和取消策略，避免只在最末尾丢失异常。' },
+    { question: '如何定位死锁并避免？', answer: '死锁通常需要互斥、持有并等待、不可抢占和循环等待同时成立。避免方法包括统一资源加锁顺序、缩小锁范围、避免持锁执行网络/数据库慢操作、使用 tryLock 限时和减少嵌套锁。出现问题可用 jstack 或 JFR 查看线程状态和锁拥有者，线程转储中 JVM 能识别的 Java 死锁会有报告；修复后用并发测试覆盖竞争路径。' },
+    { question: '线程池和数据库连接池如何配合？', answer: '同时运行的数据库任务数不应长期远超连接池可用连接数，否则工作线程大量阻塞占位，队列延迟进一步增加。要为读写、慢任务和不同下游设置隔离池或 semaphore 配额，明确连接获取超时和任务 deadline。通过统一容量预算限制“线程池并发 × 每任务连接数”，并在压测中验证数据库 CPU、锁等待与连接使用率。' },
+  ],
   rbac: [
     { question: 'RBAC 是什么？核心数据关系怎么设计？', answer: 'RBAC（基于角色的访问控制）把权限授予角色，再把角色分配给用户，常见模型为 user、role、permission 以及 user_role、role_permission 两张关联表。用户请求时，系统从角色关系计算出权限码，例如 form:read、form:update。它降低了逐用户分配权限的维护成本，也便于审计。角色是授权集合，不应直接替代资源级数据权限判断。' },
     { question: '认证和授权有什么区别？', answer: '认证回答“你是谁”，例如校验用户名密码或 JWT；授权回答“你能做什么”，例如检查 form:delete 权限。认证成功不代表有权访问所有资源。Spring Security 中认证结果放在 SecurityContext，方法级授权可由 @PreAuthorize 完成；数据所有权和租户范围还要在业务查询中继续校验。' },
@@ -127,6 +146,34 @@ const tutorialInterviewQuestions: Record<string, { question: string; answer: str
 };
 
 export const backendLessons: Record<string, BackendLesson> = {
+  concurrency: {
+    title: 'Java 高并发、多线程与线程池优化',
+    interviewQuestions: tutorialInterviewQuestions.concurrency,
+    interviewSummary: '我理解的高并发，不是简单地把线程数调大，而是在有限 CPU、内存、数据库连接和下游容量下，稳定处理大量同时到来的请求。我的处理顺序通常是先通过压测、线程栈、JFR 和监控确认瓶颈，再根据任务是 CPU 密集还是 IO 等待选择并发模型。Java 多线程首先要保证共享状态的正确性：能不用共享就不用；简单标志使用 volatile，但计数这类复合操作要用原子类或锁；多个字段需要共同维持业务不变量时用合适的锁，并注意锁粒度、释放和死锁。在线程池方面，我会使用按业务隔离的有界线程池，明确 core/max、队列容量、线程命名、任务超时和拒绝策略。队列满时让系统显式背压或降级，而不是无限堆积；线程数以压测为准，同时受数据库连接池和下游限额约束。最后持续观察活跃线程、队列等待、拒绝数、任务耗时、CPU、GC 和下游延迟，避免只看线程数。涉及交易或消息消费时，还要用幂等和状态机处理超时重试与重复执行。这样才能同时回答正确性、吞吐、延迟和故障保护，而不是只给出一个线程池参数公式。',
+    summary: '从 Java 内存模型与线程安全讲到锁、原子类、线程池参数、拒绝策略和生产调优；附 16 道完整面试问答与一段可直接串讲的面试回答。',
+    steps: [
+      '先区分并发与并行：并发是多个任务在同一时间段推进，并行是多个任务在多个执行单元上同时运行；服务吞吐不只由线程数量决定。',
+      '分析线程安全时先找共享可变状态和业务不变量，再选择无共享、不可变、并发容器、原子变量或锁；volatile 只解决可见性/有序性，不提供复合操作原子性。',
+      '使用线程池控制线程创建成本和并发边界。理解七个参数与任务提交顺序：核心线程 → 队列 → 最大线程 → 拒绝策略。',
+      '队列必须有界并结合超时、限流和拒绝后的业务处理；不同类型任务隔离线程池，避免慢任务占满关键业务线程。',
+      'CPU 密集和 IO 密集采用不同的初始并发估算，公式只作为压测起点；数据库连接、下游配额、CPU 和内存共同决定最大并发。',
+      'CompletableFuture 的阻塞任务要显式传入专用 Executor，处理异常、超时与取消；不要让阻塞 IO 占用公共 ForkJoinPool。',
+      '通过 JMX/Micrometer/线程池监控观察活跃线程、队列、拒绝数、排队延迟和执行时间；结合 JFR、jstack 与下游指标定位瓶颈。',
+    ],
+    configTitle: '有界业务线程池：任务流转与容量边界',
+    config: `任务提交顺序（ThreadPoolExecutor 常见行为）：\n1. 工作线程数 < corePoolSize：创建核心线程处理任务\n2. 否则尝试放入 workQueue\n3. 队列已满：创建线程直到 maximumPoolSize\n4. 线程已到上限且队列已满：执行拒绝策略\n\n生产边界：\n- 使用有界队列限制任务积压和等待时间\n- 按任务类型拆分线程池，隔离慢依赖\n- 线程数受 CPU、数据库连接、下游限额和延迟 SLO 约束\n- 通过压测调整参数，不将经验公式当作最终配置\n- 关闭时定义等待、取消和未完成任务处理方式`,
+    codeTitle: '真实后端配置：ConcurrencyExecutorConfig.java',
+    code: `package com.learning.cloud.config;\n\nimport java.util.concurrent.ThreadPoolExecutor;\nimport org.springframework.context.annotation.Bean;\nimport org.springframework.context.annotation.Configuration;\nimport org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;\n\n@Configuration\npublic class ConcurrencyExecutorConfig {\n  @Bean("businessExecutor")\n  public ThreadPoolTaskExecutor businessExecutor() {\n    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();\n    executor.setCorePoolSize(8);\n    executor.setMaxPoolSize(16);\n    executor.setQueueCapacity(500);\n    executor.setKeepAliveSeconds(60);\n    executor.setThreadNamePrefix("business-");\n    executor.setRejectedExecutionHandler(\n        new ThreadPoolExecutor.AbortPolicy());\n    executor.setWaitForTasksToCompleteOnShutdown(true);\n    executor.setAwaitTerminationSeconds(30);\n    return executor;\n  }\n}`,
+    extraTitle: '独立 IO 任务的异步编排：显式 Executor、超时与异常处理',
+    extraCode: `CompletableFuture<Product> product = CompletableFuture.supplyAsync(\n    () -> productClient.getProduct(id), businessExecutor);\nCompletableFuture<Inventory> inventory = CompletableFuture.supplyAsync(\n    () -> inventoryClient.getInventory(id), businessExecutor);\n\nCompletableFuture<ProductView> result = product\n    .thenCombine(inventory, ProductView::from)\n    .orTimeout(800, TimeUnit.MILLISECONDS)\n    .whenComplete((value, error) -> {\n      if (error != null) log.warn("并行读取商品视图失败", error);\n    });\n\n// 两个读取必须相互独立才可以并行；阻塞任务使用专用有界池。\n// 交易写操作超时后不可盲目重试，先用幂等键确认执行结果。`,
+    notes: [
+      'ThreadPoolExecutor 的典型提交顺序是核心线程 → 入队 → 扩到最大线程 → 拒绝；无界队列可能让 maximumPoolSize 不起作用并无限积压。',
+      'CallerRunsPolicy 会让提交线程执行任务，能形成背压，但可能拖慢 HTTP 请求线程；关闭状态下也不会执行任务。AbortPolicy 需要调用方捕获拒绝异常并明确降级。',
+      'CPU 密集/IO 密集线程数公式只能作为压测起点；等待比例、数据库连接池、远程限额、容器 CPU quota 和延迟 SLO 都会改变结果。',
+      '线程池只限制单个进程的并发，不是多实例的全局限流；全局保护还需网关限流、消息消费并发控制或分布式配额。',
+      'CompletableFuture 的 Async 方法未传 Executor 时可能使用公共 ForkJoinPool；阻塞式 HTTP/JDBC 应使用隔离的有界线程池。',
+    ],
+  },
   rbac: {
     title: 'RBAC 角色权限控制',
     interviewQuestions: tutorialInterviewQuestions.rbac,
@@ -752,6 +799,12 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     verify: ['IDEA 的 form-service VM options 加入 GC 日志选项并重启；确认 Run 控制台开始输出 GC/ safepoint 日志。', '登录后打开 JVM 教程页，点击刷新指标；核对 Java 版本、最大堆、当前堆和各 collector 累计 count/time。', '执行 jcmd -l 找到 form-service PID，再运行 jcmd <pid> GC.heap_info 与 jstat -gcutil <pid> 1000。', '开始 JFR 后用 JDK Mission Control 查看分配热点；对照 GC 日志中的 Pause Full 原因和回收后存活量分析。', '确认请求 GET /api/jvm-demo/metrics 只返回监控指标，不会主动执行 GC。'],
     pitfalls: ['MxBean collector 时间和次数不是 Full GC 统计；Full GC 要从 `-Xlog:gc*` 日志识别。', 'heap dump/class histogram 有显著性能影响，先 JFR 和日志缩小范围，再在低峰/测试环境执行。', '容器 Xmx 不能等于容器总内存；线程栈、metaspace、direct memory、JIT 和 native 库都要留空间。'],
     exercises: ['记录一段稳定流量的 GC 基线，再对比一次批量导入，分析分配速率和回收后存活量变化。', '用 JFR 找到一次高分配路径，将其改成分页/流式处理，然后比较暂停时间和堆峰值。', '为 Full GC 告警设计基于次数、停顿总时长和回收后老年代占用的组合阈值，避免单次 Full GC 就误报。'],
+  },
+  concurrency: {
+    files: ['backend/form-service/src/main/java/com/learning/cloud/config/ConcurrencyExecutorConfig.java', 'backend/form-service/pom.xml', 'frontend/apps/web-antd/src/views/learning/lessons.ts'],
+    verify: ['启动 IDEA 中的 form-service，确认 businessExecutor Bean 成功初始化。', '在 IDEA Evaluate Expression 中查看 businessExecutor.getThreadPoolExecutor() 的 poolSize、activeCount、queue size 和 completedTaskCount。', '按教程中的 CompletableFuture 示例，将两个相互独立的只读调用提交给同一个专用 Executor，并记录总耗时。', '将 queueCapacity 暂时调小，在隔离的本地练习中观察 AbortPolicy 抛出的拒绝异常；确认调用方能返回明确的繁忙/降级结果。', '用 JFR 或线程转储观察阻塞任务和线程名；不要通过线上压测制造线程耗尽。'],
+    pitfalls: ['线程池参数 8/16/500 只是示例值，不能直接视为生产容量。', '无界队列可能不断积压任务，使 maxPoolSize 无法按预期扩容并造成延迟或内存问题。', 'AbortPolicy 会抛出 RejectedExecutionException；提交方要捕获并设计可观测的降级。', 'CompletableFuture 的阻塞任务要显式传入独立 Executor，避免占用公共 ForkJoinPool。', '线程池只约束单实例，集群全局限制需结合网关、消息队列或分布式配额。'],
+    exercises: ['用 CPU 密集计算和 IO 等待两类任务分别压测，比较吞吐、P95、队列等待和 CPU；解释最合适的线程数为何不同。', '增加一个独立线程池并按下游连接配额限制并发，说明线程数为何不能超过数据库可承受范围。', '设计线程池拒绝后的 HTTP 响应、告警和重试规则；说明哪些操作可以安全重试以及需要什么幂等保障。'],
   },
   logging: {
     files: ['backend/form-service/src/main/java/com/learning/cloud/controller/OperationLogController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/OperationLogServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/OperationLog.java', 'frontend/apps/web-antd/src/views/learning/module.vue'],

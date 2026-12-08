@@ -256,6 +256,17 @@ const lesson = computed(() => {
   return backendLessons[moduleId.value] ?? missingLesson;
 });
 const guide = computed(() => backendLessonGuides[moduleId.value] ?? emptyGuide);
+
+async function copyInterviewSummary() {
+  const answer = lesson.value.interviewSummary;
+  if (!answer) return;
+  try {
+    await navigator.clipboard.writeText(answer);
+    message.success('面试串讲稿已复制');
+  } catch {
+    message.error('复制失败，请手动选择文本复制');
+  }
+}
 </script>
 
 <template>
@@ -339,6 +350,17 @@ const guide = computed(() => backendLessonGuides[moduleId.value] ?? emptyGuide);
         </summary>
         <p class="border-t border-border px-4 py-4 text-sm leading-7 text-muted-foreground">{{ item.answer }}</p>
       </details>
+    </section>
+
+    <section v-if="lesson.interviewSummary" class="rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-semibold">面试串讲稿</h2>
+          <p class="mt-1 text-sm text-muted-foreground">按“问题拆解 → 原理 → 方案取舍 → 生产验证”组织，可直接练习口述。</p>
+        </div>
+        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted" @click="copyInterviewSummary">复制回答</button>
+      </div>
+      <p class="mt-4 whitespace-pre-line text-sm leading-7 text-foreground">{{ lesson.interviewSummary }}</p>
     </section>
 
     <section v-if="['transactions', 'cache-defense', 'elasticsearch'].includes(moduleId)" class="rounded-lg border border-border bg-card p-5 text-card-foreground">

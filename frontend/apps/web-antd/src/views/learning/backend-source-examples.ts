@@ -12,6 +12,7 @@ import accountApplication from '../../../../../../backend/account-service/src/ma
 import schemaSql from '../../../../../../backend/account-service/src/main/resources/schema.sql?raw';
 import jwtService from '../../../../../../backend/common/src/main/java/com/learning/cloud/JwtService.java?raw';
 import formDockerfile from '../../../../../../backend/form-service/Dockerfile?raw';
+import concurrencyExecutorConfig from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/config/ConcurrencyExecutorConfig.java?raw';
 import accountRbacClient from '../../../../../../backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java?raw';
 import rabbitMqConfig from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java?raw';
 import seckillActivityInitializer from '../../../../../../backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java?raw';
@@ -66,6 +67,7 @@ export const backendSourceCode: Readonly<Record<string, string>> = {
   'backend/account-service/src/main/resources/schema.sql': schemaSql,
   'backend/common/src/main/java/com/learning/cloud/JwtService.java': jwtService,
   'backend/form-service/Dockerfile': formDockerfile,
+  'backend/form-service/src/main/java/com/learning/cloud/config/ConcurrencyExecutorConfig.java': concurrencyExecutorConfig,
   'backend/common/src/main/java/com/learning/cloud/client/AccountRbacClient.java': accountRbacClient,
   'backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java': rabbitMqConfig,
   'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java': seckillActivityInitializer,
