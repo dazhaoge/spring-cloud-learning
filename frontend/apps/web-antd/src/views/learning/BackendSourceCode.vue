@@ -11,9 +11,12 @@ const props = defineProps<{
 const expandedPaths = shallowRef<string[]>([]);
 
 function getLanguage(path: string) {
+  if (path.endsWith('.dockerignore')) return 'Docker';
+  if (path.includes('.env.')) return 'dotenv';
   if (path.endsWith('.java')) return 'Java';
   if (path.endsWith('.yml') || path.endsWith('.yaml')) return 'YAML';
   if (path.endsWith('.sql')) return 'SQL';
+  if (path.endsWith('.conf.template')) return 'Nginx';
   if (path.endsWith('Dockerfile')) return 'Dockerfile';
   if (path.endsWith('.md')) return 'Markdown';
   return 'Vue / TypeScript';

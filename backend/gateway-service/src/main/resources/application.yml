@@ -19,7 +19,27 @@ spring:
             - id: form-service
               uri: lb://form-service
               predicates:
-                - Path=/api/forms/**,/api/seckill/**,/api/logs/**,/api/transactions/**,/api/cache-demo/**,/api/search-demo/**,/api/jvm-demo/**
+                - Path=/api/forms/**,/api/logs/**,/api/transactions/**,/api/cache-demo/**,/api/search-demo/**,/api/jvm-demo/**
+            - id: product-service
+              uri: lb://product-service
+              predicates:
+                - Path=/api/store/products/**
+            - id: inventory-service
+              uri: lb://inventory-service
+              predicates:
+                - Path=/api/store/inventory/**
+            - id: cart-service
+              uri: lb://cart-service
+              predicates:
+                - Path=/api/store/cart/**
+            - id: order-service
+              uri: lb://order-service
+              predicates:
+                - Path=/api/store/orders/**
+            - id: payment-service
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/store/payments/**
             - id: ai-service
               uri: lb://ai-service
               predicates:

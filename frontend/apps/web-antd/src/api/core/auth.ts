@@ -1,4 +1,5 @@
 import { baseRequestClient, requestClient } from '#/api/request';
+import { useAccessStore } from '@vben/stores';
 
 export namespace AuthApi {
   /** 登录接口参数 */
@@ -50,12 +51,11 @@ export async function refreshTokenApi() {
   );
 }
 
-/**
- * 退出登录
- */
+/** Use the base client to avoid re-entering the auth-expiry interceptor during logout. */
 export async function logoutApi() {
+  const token = useAccessStore().accessToken;
   return baseRequestClient.post('/auth/logout', undefined, {
-    withCredentials: true,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 }
 

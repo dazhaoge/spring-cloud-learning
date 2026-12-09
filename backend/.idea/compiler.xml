@@ -6,14 +6,19 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="learning-common" />
-        <module name="gateway-service" />
+        <module name="cart-service" />
         <module name="knowledge-service" />
-        <module name="common-web" />
+        <module name="product-service" />
         <module name="mybatis-support" />
-        <module name="account-service" />
         <module name="form-service" />
         <module name="ai-service" />
+        <module name="inventory-service" />
+        <module name="payment-service" />
+        <module name="learning-common" />
+        <module name="gateway-service" />
+        <module name="common-web" />
+        <module name="order-service" />
+        <module name="account-service" />
       </profile>
     </annotationProcessing>
   </component>
@@ -21,12 +26,17 @@
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="account-service" options="-parameters" />
       <module name="ai-service" options="-parameters" />
+      <module name="cart-service" options="-parameters" />
       <module name="common-web" options="-parameters" />
       <module name="form-service" options="-parameters" />
       <module name="gateway-service" options="-parameters" />
+      <module name="inventory-service" options="-parameters" />
       <module name="knowledge-service" options="-parameters" />
       <module name="learning-common" options="-parameters" />
       <module name="mybatis-support" options="-parameters" />
+      <module name="order-service" options="-parameters" />
+      <module name="payment-service" options="-parameters" />
+      <module name="product-service" options="-parameters" />
       <module name="spring-cloud-learning" options="" />
     </option>
   </component>

@@ -9,7 +9,7 @@ const milestones = [
   { id: 'nacos', title: '第 4 站：Nacos 注册与配置', goal: '让服务注册、发现并读取配置；能区分本机 IDEA 地址与 Compose 容器地址。', kind: '服务治理' },
   { id: 'openfeign', title: '第 5 站：OpenFeign 服务调用', goal: '声明远程接口、按服务名调用，并为超时、错误和幂等设置边界。', kind: '服务通信' },
   { id: 'redis', title: '第 6 站：Redis 缓存与高可用', goal: '从 key 设计、TTL、AOF 学到主从复制和 Sentinel 故障转移。', kind: '缓存与可用性' },
-  { id: 'seckill', title: '第 7 站：秒杀与异步订单', goal: '实际观察 Redis 预占、RabbitMQ 消费、MySQL 事务扣库存和失败补偿。', kind: '综合实战' },
+  { id: 'seckill', title: '第 7 站：电商全链路与高并发秒杀', goal: '从商品上下架、购物车、下单、库存预留、支付账本到超时取消，观察 Outbox、RabbitMQ、Redis 闸门和 Saga 补偿。', kind: '综合实战' },
   { id: 'mq', title: '第 8 站：消息队列', goal: '掌握生产确认、消费 ACK、幂等、重试、死信与 Outbox 的用途。', kind: '异步处理' },
   { id: 'logging', title: '第 9 站：日志与审计', goal: '区分服务运行日志、业务审计和链路追踪，并阅读分页审计记录。', kind: '可观测性' },
   { id: 'ai-rag', title: '第 10 站：AI 对话与 RAG', goal: '学习 Dify 服务端接入、SSE 会话、编辑分支、知识库 API 密钥和后端持久化。', kind: 'AI 应用' },

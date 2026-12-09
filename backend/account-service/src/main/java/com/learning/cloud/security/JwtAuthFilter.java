@@ -2,6 +2,7 @@ package com.learning.cloud.security;
 
 import com.learning.cloud.JwtService;
 import com.learning.cloud.service.RbacService;
+import com.learning.cloud.service.TokenRevocationService;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -23,10 +24,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final RbacService rbacService;
+    private final TokenRevocationService tokenRevocations;
 
-    public JwtAuthFilter(JwtService jwtService, RbacService rbacService) {
+    public JwtAuthFilter(JwtService jwtService, RbacService rbacService, TokenRevocationService tokenRevocations) {
         this.jwtService = jwtService;
         this.rbacService = rbacService;
+        this.tokenRevocations = tokenRevocations;
     }
 
     @Override
@@ -35,8 +38,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String username = jwtService.subject(header.substring(7));
-            if (username != null && rbacService.userExists(username)) {
+            String token = header.substring(7);
+            String username = jwtService.subject(token);
+            if (username != null && !tokenRevocations.isRevoked(token) && rbacService.userExists(username)) {
                 var authentication = new UsernamePasswordAuthenticationToken(
                         username, null, rbacService.authorities(username).stream()
                         .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new).toList());

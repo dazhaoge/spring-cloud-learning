@@ -1,6 +1,6 @@
 # AI 对话与 RAG：导入、上下文与检索兜底
 
-本阶段把“Dify 状态展示”扩成可运行的数据管道：上传文件/图片/Excel、网页清洗、授权微博导入、RabbitMQ 异步入库、MySQL 幂等去重、Dify 索引轮询、90 天微博内容清理；聊天先检索知识库，低于相关度阈值时再尝试 Tavily 联网搜索。图片同时经本机 Tesseract（中文+英文）OCR 和 Dify 视觉模型描述，合并成文本文档索引，纯图片也能检索画面内容。
+本阶段把“Dify 状态展示”扩成可运行的数据管道：上传文件/图片/Excel、网页清洗、授权微博导入、RabbitMQ 异步入库、MySQL 幂等去重、Dify 索引轮询、90 天微博内容清理；聊天先检索知识库，低于相关度阈值时再尝试 Tavily 联网搜索。图片由已发布的 Dify 视觉 Chatflow 生成文字转录和内容描述，再作为文本写入知识库。
 
 ## 服务调用链
 
@@ -17,11 +17,9 @@ sequenceDiagram
   KS->>DB: 建任务和 source 唯一索引
   KS->>MQ: knowledge.ingest
   MQ->>KS: 消费、重试最多 3 次
-  KS->>OCR: 图片 OCR（仅图片）
-  OCR-->>KS: 中文/英文识别文本
-  KS->>D: 上传图片并请求视觉描述（已配置 Chat Key 时）
+  KS->>D: 上传图片并请求视觉描述（需配置 Chat Key）
   D-->>KS: 图片内容描述
-  KS->>D: Office/PDF 上传；网页、微博、图片 OCR+视觉文本创建文本文档
+  KS->>D: Office/PDF 上传；网页、微博、图片视觉文本创建文本文档
   KS->>DB: 记录 Dify document/batch ID
   KS->>D: 定时查索引结果
   KS->>DB: 更新 SUCCEEDED/FAILED
@@ -39,10 +37,10 @@ sequenceDiagram
 
 ## 配置步骤
 
-1. 在 Dify 建 Knowledge 数据集，配置 embedding 与文档解析器；Excel/PDF 由 Dify parser 解析。PNG/JPG/GIF/WebP 先由本地 OCR 提取文字，再通过 Chatflow 上传图片并请求视觉描述；两部分一起索引，Dify Chatflow 需发布且开启图片上传与视觉模型。[Dify 知识流水线文档](https://github.com/langgenius/dify-docs/blob/main/en/self-host/use-dify/knowledge/knowledge-pipeline/knowledge-pipeline-orchestration.mdx)
+1. 在 Dify 建 Knowledge 数据集，配置 embedding 与文档解析器；Excel/PDF 由 Dify parser 解析。PNG/JPG/GIF/WebP 由后端上传给已发布且开启图片输入的 Chatflow，要求视觉模型提取文字并描述画面，再将结果作为文本索引。[Dify 知识流水线文档](https://github.com/langgenius/dify-docs/blob/main/en/self-host/use-dify/knowledge/knowledge-pipeline/knowledge-pipeline-orchestration.mdx)
 2. 在 Dify Chat App 设置 Chat API Key；在 Knowledge API 页面创建单独 Knowledge API Key。
 3. `Copy-Item backend/.env.example backend/.env` 后填写 `DIFY_CHAT_API_KEY`、`DIFY_KNOWLEDGE_API_KEY`、`DIFY_DATASET_IDS` 和 `TAVILY_API_KEY`。Chat API Key 同时用于聊天生成和图片视觉描述；图片导入每次使用独立随机用户标识，避免 Dify 会话记忆串到其他图片，不向浏览器暴露 Key。`DIFY_DATASET_NAMES` 与 ID 按相同顺序填写；当前示例名为 `JJLIN`。`backend/.env` 被 Git 忽略。Tavily 只在知识库未找到足够相关结果时调用；它使用独立 API Key，后端通过 Bearer token 调用 `POST /search`。[Tavily Search API](https://help.tavily.com/articles/4840311948-tavily-search-api)
-4. IDEA 联调先执行 `docker compose --env-file backend/.env up -d --build ocr-service`，首次构建会安装 Tesseract 中文/英文语言包；IDEA 的 `knowledge-service` 默认请求 `http://localhost:8086`。全栈 Compose 自动使用 `http://ocr-service:8086`。图片默认限制 10 MB、2000 万像素，OCR 语言为 `chi_sim+eng`。IDEA Run Configuration：`ai-service` 设置 `APP_INTERNAL_TOKEN`、`DIFY_BASE_URL`、`DIFY_CHAT_API_KEY`、`DIFY_KNOWLEDGE_API_KEY`、`DIFY_DATASET_IDS`、`TAVILY_API_KEY`；`knowledge-service` 设置相同的 `APP_INTERNAL_TOKEN`、Dify 变量、`DIFY_DATASET_NAMES`、`RABBITMQ_HOST=localhost` 和上传目录。`APP_INTERNAL_TOKEN` 必须与 account-service 一致；AI/Knowledge 服务通过 Nacos/OpenFeign 查询用户实时权限，权限服务不可用时 fail closed 并返回 503。
+4. 图片默认限制 10 MB，由 `APP_KNOWLEDGE_MAX_IMAGE_SIZE` 控制。IDEA Run Configuration：`ai-service` 设置 `APP_INTERNAL_TOKEN`、`DIFY_BASE_URL`、`DIFY_CHAT_API_KEY`、`DIFY_KNOWLEDGE_API_KEY`、`DIFY_DATASET_IDS`、`TAVILY_API_KEY`；`knowledge-service` 设置相同的 `APP_INTERNAL_TOKEN`、Dify 变量、`DIFY_DATASET_NAMES`、`RABBITMQ_HOST=localhost` 和上传目录。`APP_INTERNAL_TOKEN` 必须与 account-service 一致；AI/Knowledge 服务通过 Nacos/OpenFeign 查询用户实时权限，权限服务不可用时 fail closed 并返回 503。
 5. 若用已有 MySQL volume，在 HexHub 选中 `learning_platform` 执行 `backend/knowledge-service/src/main/resources/schema.sql` 一次。新建 volume 会自动挂载到 `003-knowledge-schema.sql`。该 DDL 仅 `CREATE TABLE IF NOT EXISTS`，不会删数据。
 6. IDEA 启动 `KnowledgeServiceApplication`（8085），随后重启 Gateway（8081）加载 `/api/knowledge/**` 路由。登录后进入“功能示例 → Dify 知识库”。
 
@@ -53,7 +51,7 @@ sequenceDiagram
 | Chatflow 发布 + Chat API Key | 聊天必需 | `ai-service` 调用 Dify 的 `/chat-messages` 生成答案；此 Key 属于 Chat App。 |
 | Knowledge API Key | 知识库检索必需 | 后端调用 `/datasets/{id}/retrieve`；它与 Chat API Key 是两把不同的 Key。 |
 | 数据集 ID | 知识库检索必需 | 填在 `DIFY_DATASET_IDS`，可用逗号分隔多个 ID；对应名字按顺序填 `DIFY_DATASET_NAMES`。 |
-| Embedding 模型、文档解析器 | 建知识库时必需 | 上传资料后用于切分、向量化和索引；图片视觉描述通过已发布且启用图片输入的 Chatflow 生成，再与 OCR 一起索引。 |
+| Embedding 模型、文档解析器 | 建知识库时必需 | 上传资料后用于切分、向量化和索引；图片视觉描述与文字转录由已发布且启用图片输入的 Chatflow 生成。 |
 | Tavily API Key | 仅启用联网兜底时必需 | 知识库没有达到 `RAG_MIN_SCORE` 时才联网；不使用兜底时可以留空。 |
 | Dify 内置会话记忆 | 本项目不需要 | 会话上下文由 `ai-service` 从 MySQL 取最近消息并限长，避免 Dify 与后端各自维护一套历史。 |
 
@@ -81,7 +79,7 @@ flowchart LR
 
 如果 Java 服务由 IntelliJ IDEA 的 Run 配置启动，IDEA 不会因为 `.env` 存在就自动读取它。打开 `Run → Edit Configurations`，在 Environment variables 一栏选择 `Browse for .env files and scripts`，添加 `backend/.env`。当前 IDEA 官方文档支持 Run 配置引用 `.env` 文件。[JetBrains 环境变量配置](https://www.jetbrains.com/help/idea/program-arguments-and-environment-variables.html)
 
-当前本机配置状态（只展示是否填写，不展示密钥）：`DIFY_BASE_URL` 已指向 Dify Cloud，JJLIN 数据集 ID/名称已填；`DIFY_KNOWLEDGE_API_KEY`、`TAVILY_API_KEY` 与 `DIFY_CHAT_API_KEY` 已配置。Dify Chatflow 已发布并开启图片输入，Chat API Key 只保存在 Git 忽略的本机 `backend/.env`。真实 Dify API 联调已验证 WEBP 上传与图片描述；Compose 中 Knowledge Service 连接状态返回 `imageCaptionConfigured=true`。知识服务用 Chat API 上传图片并调用视觉模型；OCR 与视觉描述合并后写入 JJLIN。若视觉服务失败但 OCR 有内容，降级为 OCR 索引；两者都没有内容时明确失败，不会写入空文档。运行时如果缺少检索 Key，后端会在来源状态中说明跳过的环节，不再静默返回空来源。
+当前本机配置状态（只展示是否填写，不展示密钥）：`DIFY_BASE_URL` 已指向 Dify Cloud，JJLIN 数据集 ID/名称已填；`DIFY_KNOWLEDGE_API_KEY`、`TAVILY_API_KEY` 与 `DIFY_CHAT_API_KEY` 已配置。Dify Chatflow 已发布并开启图片输入，Chat API Key 只保存在 Git 忽略的本机 `backend/.env`。知识服务用 Chat API 上传图片并调用视觉模型，再把返回的描述和文字转录写入 JJLIN；视觉服务失败时任务会失败并进入队列重试，不写入空文档。运行时如果缺少检索 Key，后端会在来源状态中说明跳过的环节，不再静默返回空来源。
 
 ### 结构化输出约定
 
@@ -101,7 +99,7 @@ LLM 节点开启 JSON Schema 结构化输出，并要求 `answer`（字符串）
 | GET | `/api/knowledge/jobs` | 当前用户自己的任务分页前列表 |
 | GET | `/api/knowledge/jobs/{id}` | 查询自己的任务状态 |
 
-任务状态：`QUEUED → PROCESSING → INDEXING → SUCCEEDED`；失败为 `FAILED`，同一来源重复为 `DUPLICATE`。Rabbit 消息最多尝试 3 次，最终进入 `knowledge.ingestion.dlq`。`knowledge_source` 使用 dataset+类型+externalId/hash 唯一索引防止重复。导入、Dify 创建/删除文档和索引状态查询都在服务端重新校验 datasetId 必须属于 `DIFY_DATASET_IDS`；不能靠前端下拉框限制目标。AI 与知识库接口还会向账号服务读取实时 RBAC 权限：`ai:chat` 控制对话，`knowledge:read` 控制查看，`knowledge:import` 控制资料导入，`knowledge:sync` 只授予管理员以触发微博同步。前端根据相同权限码隐藏菜单和按钮，后端方法级授权仍是最终边界。图片 OCR 文字与视觉描述合并后以原文件名创建 Dify 文本文档；来源原文在 Dify 接受索引后从任务表清除，上传临时文件随即删除。
+任务状态：`QUEUED → PROCESSING → INDEXING → SUCCEEDED`；失败为 `FAILED`，同一来源重复为 `DUPLICATE`。Rabbit 消息最多尝试 3 次，最终进入 `knowledge.ingestion.dlq`。`knowledge_source` 使用 dataset+类型+externalId/hash 唯一索引防止重复。导入、Dify 创建/删除文档和索引状态查询都在服务端重新校验 datasetId 必须属于 `DIFY_DATASET_IDS`；不能靠前端下拉框限制目标。AI 与知识库接口还会向账号服务读取实时 RBAC 权限：`ai:chat` 控制对话，`knowledge:read` 控制查看，`knowledge:import` 控制资料导入，`knowledge:sync` 只授予管理员以触发微博同步。前端根据相同权限码隐藏菜单和按钮，后端方法级授权仍是最终边界。图片通过 Dify 视觉 Chatflow 生成可检索文字后以原文件名创建 Dify 文本文档；来源原文在 Dify 接受索引后从任务表清除，上传临时文件随即删除。
 
 知识库页面的“已登记资料”调用 `GET /api/knowledge/sources`，必须提供服务端白名单中的 `datasetId`。分页响应结构为 `{ items, total, page, size, totalPages }`；来源 VO 仅包含标题、类型、链接、发布时间、导入时间、过期时间和状态，不包含原文或去重摘要。
 
@@ -149,7 +147,7 @@ mvn -B -pl ai-service,knowledge-service -am test
 
 任务先在 MySQL 提交，再通过事务提交回调发送 Rabbit 消息，防止消费者抢在事务提交前读不到任务；若消息服务暂时不可用，定时派发器会扫描旧 `QUEUED` 任务补发。若服务在领取任务后异常退出，任务 `PROCESSING` 租约超过 10 分钟会被条件更新重新排队；微博 REST 请求最多等待 30 秒，每页成功后保存进度，因此租约恢复会从最后完成页继续。来源登记使用 MySQL 唯一索引加原子 `INSERT IGNORE`：并发提交相同微博 postId 或相同文件内容时，由数据库选出唯一赢家，败者读取已存在来源并返回 `DUPLICATE`，不会因“先查后插”竞态返回 500。失败来源通过 `status=FAILED` 条件更新重新排队，多个重试请求也只有一个能取得处理权。消费者同样用状态条件更新原子领取任务，重复投递不会并发创建同一任务的多个文档。
 
-最近一次 IDEA 实机验收补充：Gateway 登录、AI 会话、JJLIN 数据集和连接状态接口均通过；Dify Chat SSE 对《江南》返回 `KNOWLEDGE_BASE`、两条引用和 `SUPPORTED`，知识库未命中“2024 年图灵奖”时转为 `WEB_SEARCH` 并返回 Tavily 来源。Excel 示例、图片 OCR 来源和 MusicBrainz 网页来源都在来源分页中显示 `SUCCEEDED`。浏览器取消 SSE 后，停止接口返回 `stopped=true`，消息持久化为 `STOPPED`；停止后立即调用续写不再返回 409。当前 Dify Chat Key 对应的模型额度在续写实测时已耗尽，因此本轮无法验证续写最终生成成功；恢复 Dify 模型额度后可用该会话继续验证。当前 `/api/knowledge/connection` 显示 `weiboSyncConfigured=false`，官方微博 CLI 的真实 OAuth 同步仍待账号授权与令牌配置。停止交互本身立即释放页面状态；5 秒上游 task-id 清理在后端独立执行。相关回归覆盖为 `AiChatServiceConversationTest.stoppingReleasesTheActiveGenerationSoItCanBeContinuedImmediately`。
+最近一次 IDEA 实机验收补充：Gateway 登录、AI 会话、JJLIN 数据集和连接状态接口均通过；Dify Chat SSE 对《江南》返回 `KNOWLEDGE_BASE`、两条引用和 `SUPPORTED`，知识库未命中“2024 年图灵奖”时转为 `WEB_SEARCH` 并返回 Tavily 来源。Excel 示例、图片资料和 MusicBrainz 网页来源都在来源分页中显示 `SUCCEEDED`。浏览器取消 SSE 后，停止接口返回 `stopped=true`，消息持久化为 `STOPPED`；停止后立即调用续写不再返回 409。当前 Dify Chat Key 对应的模型额度在续写实测时已耗尽，因此本轮无法验证续写最终生成成功；恢复 Dify 模型额度后可用该会话继续验证。当前 `/api/knowledge/connection` 显示 `weiboSyncConfigured=false`，官方微博 CLI 的真实 OAuth 同步仍待账号授权与令牌配置。停止交互本身立即释放页面状态；5 秒上游 task-id 清理在后端独立执行。相关回归覆盖为 `AiChatServiceConversationTest.stoppingReleasesTheActiveGenerationSoItCanBeContinuedImmediately`。
 
 本轮重复核验：通过 `backend/.env` 加载配置后，Gateway 登录 3/3 成功；`/api/knowledge/connection` 返回 Dify 已配置、允许列表包含 1 个数据集、图像描述已配置，数据集列表显示 `JJLIN`；IDEA 运行的 ai-service 与 knowledge-service 健康检查均为 `UP`。`weiboSyncConfigured=false` 与缺少 `WEIBO_CLI_TOKEN` 相符。另验证了 IDEA 后端与 Compose 后端并行会把同名服务注册到同一 Nacos 分组，造成 Gateway 间歇命中不同实例；全栈 Compose 与 IDEA Run 模式应择一运行，README 已补充说明。
 
@@ -175,7 +173,7 @@ Knowledge Service 默认运行官方 CLI 的 `statuses user_timeline/other`，�
 
 微博不做非授权爬取。后台调度器每月 1 日 03:00 同步上一个完整自然月；手动同步也使用同一完整自然月窗口。窗口由 MySQL 唯一 `sync_key` 合并，手动触发和定时任务不会为同一个月重复建任务。消费者通过 RabbitMQ 分页调用已授权的官方 CLI，每页完成后保存页码、游标和计数，并在服务端校验实际发布时间。最多读取 `WEIBO_MAX_PAGES` 页（默认 100）；失败任务保留原时间窗、最后完成页、游标和计数。RabbitMQ 自动重试耗尽后，具备 `knowledge:sync` 权限的管理员可在页面点击“从第 N 页继续”，后端用条件更新原子重排同一任务并在事务提交后再次投递；已完成的帖子由来源唯一索引去重，不会重复创建 Dify 文档。前端立即得到 jobId，后续按 5 秒间隔获取进度，不需要把大批同步绑在 Gateway 请求上。
 
-官方 CLI 的 JSON `result` 支持数组或包含 `data`、`statuses`、`posts`、`items` 的对象；帖子 ID 使用 `idstr` 或 `id`，正文使用 `text_raw` 或 `text`，发布时间使用 `created_at`，链接使用 `url`、`permalink` 或 `scheme`。图片可由 `images`、`pic_urls` 或 `pic_infos` 提供；最多为每条帖子处理 9 个不重复图片地址。每个附件单独建立 `WEIBO_IMAGE` 来源，使用帖子 ID 与图片 URL 摘要去重，校验公网地址、大小、MIME 与文件签名并且不跟随重定向，再复用 OCR/视觉识别流程。正文和图片各有独立 Dify 文档和状态，均按原帖发布时间 `published_at + 90 days` 清理。支持 ISO-8601 与微博常见时间格式，全部转换为 UTC；缺少或无效发布时间时整页失败，不用导入时间伪造。官方 CLI 的命令能力和分页参数随账号权限变化；服务端只使用命令 schema 暴露的分页参数，不同时传 `page` 和 `cursor`。现有数据库需执行一次 `ALTER TABLE knowledge_weibo_sync_job ADD COLUMN current_cursor VARCHAR(1000) NULL;`，新建数据库的初始化 schema 已包含该列。当前 OAuth 刷新令牌已安全保存到 Git 忽略的 `backend/.env`；真实读取仍待领取官方体验服务、查询林俊杰数值 UID 并完成一次同步联调。
+官方 CLI 的 JSON `result` 支持数组或包含 `data`、`statuses`、`posts`、`items` 的对象；帖子 ID 使用 `idstr` 或 `id`，正文使用 `text_raw` 或 `text`，发布时间使用 `created_at`，链接使用 `url`、`permalink` 或 `scheme`。图片可由 `images`、`pic_urls` 或 `pic_infos` 提供；最多为每条帖子处理 9 个不重复图片地址。每个附件单独建立 `WEIBO_IMAGE` 来源，使用帖子 ID 与图片 URL 摘要去重，校验公网地址、大小、MIME 与文件签名并且不跟随重定向，再由 Dify 视觉 Chatflow 生成可检索文字。正文和图片各有独立 Dify 文档和状态，均按原帖发布时间 `published_at + 90 days` 清理。支持 ISO-8601 与微博常见时间格式，全部转换为 UTC；缺少或无效发布时间时整页失败，不用导入时间伪造。官方 CLI 的命令能力和分页参数随账号权限变化；服务端只使用命令 schema 暴露的分页参数，不同时传 `page` 和 `cursor`。现有数据库需执行一次 `ALTER TABLE knowledge_weibo_sync_job ADD COLUMN current_cursor VARCHAR(1000) NULL;`，新建数据库的初始化 schema 已包含该列。当前 OAuth 刷新令牌已安全保存到 Git 忽略的 `backend/.env`；真实读取仍待领取官方体验服务、查询林俊杰数值 UID 并完成一次同步联调。
 
 ```json
 {
@@ -205,8 +203,8 @@ ALTER TABLE ai_chat_message ADD COLUMN sources_json JSON NULL;
 ## 源码阅读顺序
 
 1. `backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java`：文件、网页、微博和任务接口。
-2. `backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java`：格式/大小检查、SSRF、MySQL 去重、Rabbit 投递；图片走 OCR 与 `DifyImageCaptionClient`，其余文件交给 Dify。
-3. `backend/knowledge-service/src/main/java/com/learning/cloud/service/ImageOcrClient.java`、`backend/ocr-service/server.py`：本地 OCR HTTP 调用、图片校验和 Tesseract 执行。
+2. `backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java`：格式/大小检查、SSRF、MySQL 去重、Rabbit 投递和导入编排。
+3. `backend/knowledge-service/src/main/java/com/learning/cloud/service/DifyImageCaptionClient.java`：调用已发布 Chatflow 的视觉输入，生成图片转录与描述。
 4. `backend/knowledge-service/src/main/java/com/learning/cloud/config/KnowledgeQueueConfig.java`：队列、重试和 DLQ。
 5. `backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java`：授权微博增量、索引状态同步、90 天清理。
 6. `backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java`：Dify retrieve → Tavily fallback。
@@ -215,6 +213,6 @@ ALTER TABLE ai_chat_message ADD COLUMN sources_json JSON NULL;
 
 ## 已验证/待配置
 
-代码与验证：`mvn -B -pl ai-service,knowledge-service -am test`、目标文件 OXC、web-antd TSC、`docker compose --env-file backend/.env config --quiet`。本机验证过 Knowledge Service IDEA 启动、Gateway 路由、JWT 401、任务列表、内网 URL 400；RabbitMQ ping 与两张新表已验证。图片 OCR 验证：`ocr-service` 健康检查返回 UP；上传 `docs/examples/knowledge/jjlin-jiangnan-image.png` 后任务 `SUCCEEDED`，Dify 返回相应图片文档引用。图片纯视觉验证需使用 `DIFY_CHAT_API_KEY` 完成 Chat API 上传和 Chatflow 推理；当前代码测试覆盖 OCR+视觉合并、纯图片仅视觉索引两条路径。Dify Chatflow 最近一次发布新增 LLM USER 输入中的 `query` 和 `上下文` 两个变量；已使用真实 Chat API 请求验证带检索上下文的问题可得到正确答案。
+代码与验证：`mvn -B -pl ai-service,knowledge-service -am test`、目标文件 OXC、web-antd TSC、`docker compose --env-file backend/.env config --quiet`。本机验证过 Knowledge Service IDEA 启动、Gateway 路由、JWT 401、任务列表、内网 URL 400；RabbitMQ ping 与两张新表已验证。图片通过 `DIFY_CHAT_API_KEY` 上传给已发布 Chatflow 视觉输入，由模型输出转录和描述，再索引为 Dify 文本文档；相关回归测试覆盖微博图片、用户图片、模型失败状态。Dify Chatflow 最近一次发布新增 LLM USER 输入中的 `query` 和 `上下文` 两个变量；已使用真实 Chat API 请求验证带检索上下文的问题可得到正确答案。
 
 真实 Dify 上传/embedding、Tavily 网络检索和微博定时同步需用户自己的服务端密钥与授权 API，未配置时不会假装已经跑通。

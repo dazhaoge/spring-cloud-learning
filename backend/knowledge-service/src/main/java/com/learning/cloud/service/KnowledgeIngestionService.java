@@ -52,14 +52,13 @@ import reactor.core.publisher.Mono;
 public class KnowledgeIngestionService {
   private static final Logger log = LoggerFactory.getLogger(KnowledgeIngestionService.class);
   private final long maxFileBytes;
-  private final long maxOcrImageBytes;
+  private final long maxImageBytes;
   private static final int MAX_TEXT_CHARS = 200_000;
   private static final List<String> ALLOWED_EXTENSIONS = List.of(
       "pdf", "txt", "md", "doc", "docx", "xls", "xlsx", "csv", "html", "htm", "png", "jpg", "jpeg", "gif", "webp");
   private final KnowledgeIngestionJobMapper jobs;
   private final KnowledgeSourceMapper sources;
   private final DifyKnowledgeClient dify;
-  private final ImageOcrClient imageOcr;
   private final DifyImageCaptionClient imageCaption;
   private final RabbitTemplate rabbit;
   private final WebClient webClient;
@@ -67,23 +66,22 @@ public class KnowledgeIngestionService {
   private final Path uploadDirectory;
 
   public KnowledgeIngestionService(KnowledgeIngestionJobMapper jobs, KnowledgeSourceMapper sources,
-      DifyKnowledgeClient dify, ImageOcrClient imageOcr, DifyImageCaptionClient imageCaption,
+      DifyKnowledgeClient dify, DifyImageCaptionClient imageCaption,
       RabbitTemplate rabbit, WebClient.Builder webClientBuilder, ObjectMapper json,
       @Value("${app.knowledge.upload-dir}") String uploadDirectory,
       @Value("${app.knowledge.max-file-size:52428800}") long maxFileBytes,
-      @Value("${app.knowledge.ocr-max-image-size:10485760}") long maxOcrImageBytes) {
+      @Value("${app.knowledge.max-image-size:10485760}") long maxImageBytes) {
     this.jobs = jobs;
     this.sources = sources;
     this.dify = dify;
-    this.imageOcr = imageOcr;
     this.imageCaption = imageCaption;
     this.rabbit = rabbit;
     this.json = json;
     this.uploadDirectory = Path.of(uploadDirectory).toAbsolutePath().normalize();
     this.maxFileBytes = Math.max(1, maxFileBytes);
-    this.maxOcrImageBytes = Math.max(1, maxOcrImageBytes);
+    this.maxImageBytes = Math.max(1, maxImageBytes);
     this.webClient = webClientBuilder.clone()
-        .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize((int) Math.min(Integer.MAX_VALUE, this.maxOcrImageBytes)))
+        .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize((int) Math.min(Integer.MAX_VALUE, this.maxImageBytes)))
         .build();
   }
 
@@ -98,9 +96,9 @@ public class KnowledgeIngestionService {
     if (!ALLOWED_EXTENSIONS.contains(extension)) {
       throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "支持 PDF、Office、CSV、文本、HTML、PNG、JPG 和 GIF 文件");
     }
-    if (isImage(extension) && file.getSize() > maxOcrImageBytes) {
+    if (isImage(extension) && file.getSize() > maxImageBytes) {
       throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-          "图片 OCR 上传限制为 " + (maxOcrImageBytes / (1024 * 1024)) + " MB");
+          "图片上传限制为 " + (maxImageBytes / (1024 * 1024)) + " MB");
     }
     try {
       Files.createDirectories(uploadDirectory);
@@ -281,32 +279,15 @@ public class KnowledgeIngestionService {
   }
 
   private JsonNode indexImage(KnowledgeIngestionJob job, Path image) throws IOException {
-    String extracted = "";
-    try {
-      extracted = imageOcr.extract(image);
-    } catch (Exception error) {
-      log.warn("Image OCR failed; vision caption may still index the image, jobId={}", job.getId());
+    if (!imageCaption.isConfigured()) {
+      throw new IllegalStateException("图片知识导入需要配置 DIFY_CHAT_API_KEY 以调用 Dify 视觉模型");
     }
-    String caption = "";
-    if (imageCaption.isConfigured()) {
-      try {
-        String imageName = job.getSourceName();
-        if (!isImage(extension(imageName))) imageName += "." + extension(image.getFileName().toString());
-        caption = imageCaption.describe(image, imageName);
-      } catch (Exception error) {
-        if (extracted.isBlank()) throw error;
-        log.warn("Image caption failed; indexing OCR text only, jobId={}", job.getId());
-      }
-    }
-    if (extracted.isBlank() && caption.isBlank()) {
-      throw new IllegalArgumentException(imageCaption.isConfigured()
-          ? "图片 OCR 与视觉识别均未生成可索引内容"
-          : "图片中没有识别到可索引的文字；配置 DIFY_CHAT_API_KEY 后可启用视觉识别");
-    }
-    StringBuilder indexedText = new StringBuilder("图片索引内容\n原始文件：").append(job.getSourceName());
-    if (!extracted.isBlank()) indexedText.append("\n\n图片 OCR 识别文字：\n").append(extracted);
-    if (!caption.isBlank()) indexedText.append("\n\n图片视觉描述：\n").append(caption);
-    return dify.createByText(job.getDatasetId(), job.getSourceName(), indexedText.toString());
+    String imageName = job.getSourceName();
+    if (!isImage(extension(imageName))) imageName += "." + extension(image.getFileName().toString());
+    String caption = imageCaption.describe(image, imageName);
+    if (caption.isBlank()) throw new IllegalArgumentException("Dify 视觉模型没有返回可索引的图片描述");
+    String indexedText = "图片索引内容\n原始文件：" + job.getSourceName() + "\n\n图片视觉描述：\n" + caption;
+    return dify.createByText(job.getDatasetId(), job.getSourceName(), indexedText);
   }
 
   private Path downloadWeiboImage(String value) throws IOException {
@@ -319,7 +300,7 @@ public class KnowledgeIngestionService {
           String type = response.headers().contentType().map(MediaType::toString)
               .orElse("").toLowerCase(java.util.Locale.ROOT);
           long contentLength = response.headers().contentLength().orElse(-1);
-          if (!type.startsWith("image/") || contentLength > maxOcrImageBytes) {
+          if (!type.startsWith("image/") || contentLength > maxImageBytes) {
             return Mono.error(new IOException("微博附件不是受限大小内的图片"));
           }
           return response.bodyToMono(byte[].class).map(bytes -> new DownloadedImage(type, bytes));
@@ -328,7 +309,7 @@ public class KnowledgeIngestionService {
     String contentType = downloaded.contentType();
     if (!contentType.startsWith("image/")) throw new IOException("微博附件响应不是图片");
     byte[] bytes = downloaded.bytes();
-    if (bytes.length == 0 || bytes.length > maxOcrImageBytes || !hasSupportedImageSignature(bytes)) {
+    if (bytes.length == 0 || bytes.length > maxImageBytes || !hasSupportedImageSignature(bytes)) {
       throw new IOException("微博图片为空、超出大小限制或格式无效");
     }
     String extension = switch (contentType.split(";", 2)[0].trim()) {

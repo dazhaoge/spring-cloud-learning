@@ -44,8 +44,7 @@ app:
   knowledge:
     upload-dir: ${APP_KNOWLEDGE_UPLOAD_DIR:./data/knowledge-uploads}
     max-file-size: ${APP_KNOWLEDGE_MAX_FILE_SIZE:52428800}
-    ocr-url: ${APP_KNOWLEDGE_OCR_URL:http://localhost:8086}
-    ocr-max-image-size: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:10485760}
+    max-image-size: ${APP_KNOWLEDGE_MAX_IMAGE_SIZE:10485760}
   weibo:
     provider: ${WEIBO_PROVIDER:official-cli}
     api-url: ${WEIBO_API_URL:}

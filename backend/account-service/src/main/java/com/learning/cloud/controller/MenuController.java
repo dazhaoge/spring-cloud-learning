@@ -54,6 +54,10 @@ public class MenuController {
       examples.add(Map.of("name", "KnowledgeBase", "path", "knowledge", "component", "/ai/knowledge",
           "meta", Map.of("title", "Dify 知识库", "icon", "lucide:library-big")));
     }
+    if (permissions.contains("commerce:use")) {
+      examples.add(Map.of("name", "CommerceStore", "path", "commerce", "component", "/learning/module",
+          "meta", Map.of("title", "电商完整流程", "icon", "lucide:shopping-cart")));
+    }
     if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacAdmin", "path", "rbac",
         "component", "/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
     if (examples.isEmpty()) return List.of(learning);

@@ -50,7 +50,10 @@ public class RbacJwtAuthenticationFilter extends OncePerRequestFilter {
 
     List<String> codes;
     try {
-      codes = accounts.authorities(username, internalToken);
+      codes = accounts.authorities(username, internalToken, jwt.fingerprint(header.substring(7)));
+    } catch (FeignException.Unauthorized revokedToken) {
+      chain.doFilter(request, response);
+      return;
     } catch (FeignException.NotFound missingUser) {
       chain.doFilter(request, response);
       return;

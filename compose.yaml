@@ -15,6 +15,7 @@ services:
       - ./backend/account-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
       - ./backend/ai-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/002-ai-schema.sql:ro
       - ./backend/knowledge-service/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/003-knowledge-schema.sql:ro
+      - ./backend/db/commerce-databases.sql:/docker-entrypoint-initdb.d/004-commerce-databases.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 5s
@@ -38,6 +39,7 @@ services:
       - "8080:8080"
     restart: unless-stopped
   account-service:
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: account-service/Dockerfile
@@ -61,6 +63,7 @@ services:
       - avatar_data:/app/uploads
     restart: unless-stopped
   form-service:
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: form-service/Dockerfile
@@ -86,6 +89,7 @@ services:
         condition: service_started
     restart: unless-stopped
   ai-service:
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: ai-service/Dockerfile
@@ -122,6 +126,7 @@ services:
         condition: service_started
     restart: unless-stopped
   knowledge-service:
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: knowledge-service/Dockerfile
@@ -144,8 +149,7 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-learning_pass}
       APP_KNOWLEDGE_UPLOAD_DIR: /app/knowledge-uploads
       APP_KNOWLEDGE_MAX_FILE_SIZE: ${APP_KNOWLEDGE_MAX_FILE_SIZE:-52428800}
-      APP_KNOWLEDGE_OCR_URL: http://ocr-service:8086
-      APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:-10485760}
+      APP_KNOWLEDGE_MAX_IMAGE_SIZE: ${APP_KNOWLEDGE_MAX_IMAGE_SIZE:-10485760}
       WEIBO_PROVIDER: ${WEIBO_PROVIDER:-official-cli}
       WEIBO_CLI_NODE: node
       WEIBO_CLI_SCRIPT: /usr/local/lib/node_modules/@weibo-ai/weibo-cli/dist/index.js
@@ -169,28 +173,11 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
-      ocr-service:
-        condition: service_healthy
     volumes:
       - knowledge_data:/app/knowledge-uploads
     restart: unless-stopped
-  ocr-service:
-    build:
-      context: ./backend/ocr-service
-      dockerfile: Dockerfile
-    environment:
-      OCR_MAX_BYTES: ${APP_KNOWLEDGE_OCR_MAX_IMAGE_SIZE:-10485760}
-      OCR_MAX_PIXELS: ${APP_KNOWLEDGE_OCR_MAX_PIXELS:-20000000}
-      OCR_LANGUAGES: ${APP_KNOWLEDGE_OCR_LANGUAGES:-chi_sim+eng}
-    ports:
-      - "127.0.0.1:8086:8086"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8086/health', timeout=2)"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
-    restart: unless-stopped
   gateway-service:
+    profiles: ["backend"]
     build:
       context: ./backend
       dockerfile: gateway-service/Dockerfile
@@ -211,6 +198,21 @@ services:
         condition: service_started
       knowledge-service:
         condition: service_started
+    restart: unless-stopped
+  frontend:
+    profiles: ["frontend"]
+    build:
+        context: .
+        dockerfile: frontend/Dockerfile
+    image: spring-cloud-learning-frontend:local
+    container_name: spring-learning-frontend
+    environment:
+      # 默认代理到宿主机上的 IDEA Gateway；全部后端也在 Compose 时可设为 gateway-service:8081。
+      API_UPSTREAM: ${FRONTEND_API_UPSTREAM:-host.docker.internal:8081}
+    ports:
+      - "3000:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   rabbitmq:
     image: rabbitmq:3.13-management-alpine

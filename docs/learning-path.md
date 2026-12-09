@@ -2,7 +2,7 @@
 
 ## 开始前
 
-先读 [`java-backend-from-zero.md`](java-backend-from-zero.md) 的第 1、2 章：认识 Java 类、方法、Spring 注解，准备 JDK 17、IDEA、Docker Desktop 和 HexHub；再按步骤启动 MySQL、Nacos、Redis 与 IDEA 三个微服务。
+先读 [`java-backend-from-zero.md`](java-backend-from-zero.md) 的第 1、2 章：认识 Java 类、方法、Spring 注解，准备 JDK 17、IDEA、Docker Desktop 和 HexHub；再启动 MySQL、Nacos、Redis、RabbitMQ，以及 IDEA 中的 Gateway 和所需微服务。
 
 ## 课程顺序
 
@@ -13,8 +13,8 @@
 5. **Gateway**：按路径路由，浏览器统一从 8081 访问。
 6. **OpenFeign**：按 Nacos 服务名调用账号服务，处理跨服务超时和内部认证。
 7. **Redis**：连接配置、key、TTL、持久化基础。
-8. **秒杀**：Lua 原子扣库存、一人一单、MySQL 唯一约束和失败补偿。
-9. **消息、日志与部署**：理解 ACK、幂等、追踪 ID、Compose、Nginx、Kubernetes 入门。
+8. **电商秒杀全链路**：商品、购物车、Outbox、Redis 并发闸门、库存预留、订单状态机、复式支付和超时释放。
+9. **消息、日志与部署**：理解 Publisher Confirm、消费 ACK、幂等、退避、DLQ、追踪 ID、Compose、Nginx、Kubernetes 入门。
 10. **AI 对话与 RAG**：先读 [`ai-rag-stage-1.md`](ai-rag-stage-1.md) 建立 Dify/Gateway/SSE 基础，再读 [`ai-rag-stage-2.md`](ai-rag-stage-2.md) 学异步资料导入、RabbitMQ、来源去重、检索兜底、上下文窗口和微博保留策略。
 
 ## 每课学习循环

@@ -4,6 +4,12 @@ CREATE TABLE IF NOT EXISTS tutorial_note (
   content TEXT NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS jwt_revoked_token (
+  token_hash CHAR(64) PRIMARY KEY,
+  expires_at TIMESTAMP NOT NULL,
+  revoked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_jwt_revoked_expires_at (expires_at)
+);
 CREATE TABLE IF NOT EXISTS demo_form (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   name VARCHAR(120) NOT NULL,
@@ -109,15 +115,6 @@ CREATE TABLE IF NOT EXISTS sys_role_permission (
   FOREIGN KEY (permission_id) REFERENCES sys_permission(id)
 );
 INSERT INTO tutorial_note (title, content) SELECT '欢迎', 'HexHub 已可连接此学习数据库。' WHERE NOT EXISTS (SELECT 1 FROM tutorial_note);
-CREATE TABLE IF NOT EXISTS seckill_order (
-  id BIGINT PRIMARY KEY AUTO_INCREMENT,
-  activity_id BIGINT NOT NULL,
-  username VARCHAR(80) NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  status VARCHAR(24) NOT NULL DEFAULT 'SUCCEEDED',
-  UNIQUE KEY uk_seckill_activity_user (activity_id, username),
-  KEY idx_seckill_activity (activity_id)
-);
 CREATE TABLE IF NOT EXISTS operation_log (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(80) NOT NULL,
@@ -128,10 +125,3 @@ CREATE TABLE IF NOT EXISTS operation_log (
   KEY idx_operation_log_created_at (created_at),
   KEY idx_operation_log_username (username)
 );
-CREATE TABLE IF NOT EXISTS seckill_activity (
-  id BIGINT PRIMARY KEY,
-  name VARCHAR(120) NOT NULL,
-  stock INT NOT NULL,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
-INSERT IGNORE INTO seckill_activity (id, name, stock) VALUES (1001, 'Redis 高并发学习秒杀', 100);

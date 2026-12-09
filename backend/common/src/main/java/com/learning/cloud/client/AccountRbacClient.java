@@ -11,5 +11,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 public interface AccountRbacClient {
   @GetMapping("/internal/rbac/authorities")
   List<String> authorities(@RequestParam("username") String username,
-      @RequestHeader("X-Internal-Token") String internalToken);
+      @RequestHeader("X-Internal-Token") String internalToken,
+      @RequestHeader("X-Auth-Token-Fingerprint") String tokenFingerprint);
 }

@@ -138,7 +138,7 @@ class KnowledgeIngestionIdempotencyTest {
   }
 
   private KnowledgeIngestionService service(KnowledgeIngestionJobMapper jobs, KnowledgeSourceMapper sources) {
-    return new KnowledgeIngestionService(jobs, sources, mock(DifyKnowledgeClient.class), mock(ImageOcrClient.class),
+    return new KnowledgeIngestionService(jobs, sources, mock(DifyKnowledgeClient.class),
         mock(DifyImageCaptionClient.class), mock(RabbitTemplate.class), WebClient.builder(), new ObjectMapper(),
         "target/knowledge-test-uploads", 50_000_000, 10_000_000);
   }

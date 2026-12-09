@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.learning.cloud.JwtService;
@@ -29,7 +31,8 @@ class RbacJwtAuthenticationFilterTest {
   void installsLiveAuthoritiesReturnedByAccountService() throws Exception {
     JwtService jwt = new JwtService(SECRET, new ObjectMapper());
     AccountRbacClient accounts = mock(AccountRbacClient.class);
-    when(accounts.authorities("admin", "internal-secret")).thenReturn(List.of("ROLE_ADMIN", "ai:chat"));
+    when(accounts.authorities(eq("admin"), eq("internal-secret"), anyString()))
+        .thenReturn(List.of("ROLE_ADMIN", "ai:chat"));
     RbacJwtAuthenticationFilter filter = new RbacJwtAuthenticationFilter(jwt, accounts, "internal-secret",
         new ObjectMapper());
     MockHttpServletRequest request = authenticatedRequest(jwt, "admin");
@@ -42,14 +45,15 @@ class RbacJwtAuthenticationFilterTest {
     assertThat(authentication.getName()).isEqualTo("admin");
     assertThat(authentication.getAuthorities()).extracting("authority")
         .containsExactly("ROLE_ADMIN", "ai:chat");
-    verify(accounts).authorities("admin", "internal-secret");
+    verify(accounts).authorities(eq("admin"), eq("internal-secret"), anyString());
   }
 
   @Test
   void failsClosedWhenAccountServiceCannotReturnCurrentPermissions() throws Exception {
     JwtService jwt = new JwtService(SECRET, new ObjectMapper());
     AccountRbacClient accounts = mock(AccountRbacClient.class);
-    when(accounts.authorities("admin", "internal-secret")).thenThrow(new IllegalStateException("offline"));
+    when(accounts.authorities(eq("admin"), eq("internal-secret"), anyString()))
+        .thenThrow(new IllegalStateException("offline"));
     RbacJwtAuthenticationFilter filter = new RbacJwtAuthenticationFilter(jwt, accounts, "internal-secret",
         new ObjectMapper());
     MockHttpServletRequest request = authenticatedRequest(jwt, "admin");

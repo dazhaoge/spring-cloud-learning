@@ -7,6 +7,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
+import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -52,6 +53,29 @@ public class JwtService {
             return username.isBlank() ? null : username;
         } catch (Exception exception) {
             return null;
+        }
+    }
+
+    /** Returns the signed token expiry; callers first authenticate the token with subject(). */
+    public Instant expiresAt(String token) {
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length != 3) return Instant.EPOCH;
+            var payload = mapper.readTree(Base64.getUrlDecoder().decode(parts[1]));
+            long expiresAt = payload.path("exp").asLong(0);
+            return expiresAt <= 0 ? Instant.EPOCH : Instant.ofEpochSecond(expiresAt);
+        } catch (Exception exception) {
+            return Instant.EPOCH;
+        }
+    }
+
+    /** Store only a one-way digest in the revocation table, never the bearer token itself. */
+    public String fingerprint(String token) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.US_ASCII)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("无法计算令牌摘要", exception);
         }
     }
 

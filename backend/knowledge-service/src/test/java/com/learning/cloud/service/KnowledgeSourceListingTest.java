@@ -39,7 +39,7 @@ class KnowledgeSourceListingTest {
     when(sources.selectList(any(QueryWrapper.class))).thenReturn(List.of(source));
 
     KnowledgeIngestionService service = new KnowledgeIngestionService(
-        mock(KnowledgeIngestionJobMapper.class), sources, dify, mock(ImageOcrClient.class),
+        mock(KnowledgeIngestionJobMapper.class), sources, dify,
         mock(DifyImageCaptionClient.class), mock(RabbitTemplate.class), WebClient.builder(),
         new ObjectMapper(), "target/knowledge-test-uploads", 50_000_000, 10_000_000);
 

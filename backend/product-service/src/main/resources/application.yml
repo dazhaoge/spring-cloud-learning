@@ -1,0 +1,33 @@
+server:
+  port: ${SERVER_PORT:8087}
+learning:
+  services:
+    shared-rbac:
+      enabled: true
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:local-learning-only-change-this-secret}
+  internal-token: ${APP_INTERNAL_TOKEN:local-internal-token}
+spring:
+  application:
+    name: product-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/learning_product?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:learning}
+    password: ${SPRING_DATASOURCE_PASSWORD:learning_pass}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+  config:
+    import: optional:nacos:product-service.yaml
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+management.endpoints.web.exposure.include: health,info

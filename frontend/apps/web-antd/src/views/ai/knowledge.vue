@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
         <div v-if="connection" class="mt-4 space-y-3 text-sm">
           <p><span class="text-muted-foreground">服务端： </span>{{ connection.baseUrl }}</p>
           <p><span class="text-muted-foreground">Knowledge API Key： </span><span :class="connection.configured ? 'text-green-600' : 'text-amber-600'">{{ connection.configured ? '已配置' : '未配置' }}</span></p>
-          <p><span class="text-muted-foreground">图片视觉描述： </span><span :class="connection.imageCaptionConfigured ? 'text-green-600' : 'text-amber-600'">{{ connection.imageCaptionConfigured ? '已配置' : '未配置（图片仍可使用 OCR）' }}</span></p>
+          <p><span class="text-muted-foreground">图片视觉描述： </span><span :class="connection.imageCaptionConfigured ? 'text-green-600' : 'text-amber-600'">{{ connection.imageCaptionConfigured ? '已配置' : '未配置' }}</span></p>
           <p><span class="text-muted-foreground">微博月度同步： </span><span :class="connection.weiboSyncConfigured ? 'text-green-600' : 'text-amber-600'">{{ connection.weiboSyncConfigured ? '已配置' : '未配置' }}</span></p>
           <p><span class="text-muted-foreground">待处理任务： </span>{{ activeJobs }}</p>
         </div>
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
       <article class="rounded-xl border border-border bg-card p-5 text-card-foreground xl:col-span-2">
         <h2 class="font-semibold">选择目标知识库</h2>
         <Select v-model:value="selectedDataset" class="mt-3 w-full" :options="datasets.map((item) => ({ label: item.name, value: item.id }))" placeholder="先配置密钥并刷新数据集" @change="handleDatasetChange" />
-        <p class="mt-2 break-all text-xs text-muted-foreground">数据集由服务端密钥访问。图片同时经过中文 OCR 和 Dify 视觉描述后合并索引；无可识别文字时仍可用视觉内容检索。Excel、PDF 等文档由 Dify 配置的解析器处理。</p>
+        <p class="mt-2 break-all text-xs text-muted-foreground">数据集由服务端密钥访问。图片通过已发布的 Dify 视觉 Chatflow 提取可检索描述与文字，再写入知识库；Excel、PDF 等文档由 Dify 配置的解析器处理。</p>
         <div class="mt-4 flex flex-wrap items-center gap-3">
           <Upload v-if="canImportKnowledge" :show-upload-list="false" :before-upload="handleUpload" :disabled="!selectedDataset || submitting" accept=".pdf,.txt,.md,.doc,.docx,.xls,.xlsx,.csv,.html,.htm,.png,.jpg,.jpeg,.gif,.webp">
             <Button type="primary" :loading="submitting" :disabled="!selectedDataset">上传图片、Excel 或文档</Button>
@@ -341,7 +341,7 @@ WEIBO_CLI_GROUP=statuses
 WEIBO_CLI_ACTION=user_timeline/biz
 WEIBO_TARGET_USER_ID=
 WEIBO_DATASET_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx</pre>
-      <p class="mt-2 text-sm leading-6 text-muted-foreground">默认使用官方 CLI 的 machine-readable JSON 输出，并按其账号实时命令参数组装分页请求；调用超时 35 秒，避免任务队列长期占用。帖子按原始发布时间过滤到上一个完整自然月，图片经公网地址校验、OCR/视觉识别后入库，90 天后清理。不会爬取登录态网页或绕过平台限制。只有明确设置 WEIBO_PROVIDER=rest-adapter 时才会调用自建兼容 REST 适配器。</p>
+      <p class="mt-2 text-sm leading-6 text-muted-foreground">默认使用官方 CLI 的 machine-readable JSON 输出，并按其账号实时命令参数组装分页请求；调用超时 35 秒，避免任务队列长期占用。帖子按原始发布时间过滤到上一个完整自然月，图片经公网地址校验并由 Dify 视觉 Chatflow 生成描述后入库，90 天后清理。不会爬取登录态网页或绕过平台限制。只有明确设置 WEIBO_PROVIDER=rest-adapter 时才会调用自建兼容 REST 适配器。</p>
       <details class="mt-3 rounded-lg border border-border p-3"><summary class="cursor-pointer text-sm font-medium">官方微博授权准备</summary><ol class="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-muted-foreground"><li>按<a href="https://open.weibo.com/cli/quickstart" target="_blank" rel="noreferrer" class="text-primary underline">微博官方手册</a>完成开发者认证，并开通体验服务或正式服务。</li><li>安装 <code>npm install -g @weibo-ai/weibo-cli@0.9.10</code>，运行 <code>weibo auth login --device</code> 和 <code>weibo doctor</code> 完成授权。</li><li>从 CLI 安全导出访问令牌并只写入 Git 忽略的 <code>backend/.env</code> 的 <code>WEIBO_CLI_TOKEN</code>；若使用短期令牌，优先配置 <code>WEIBO_CLI_REFRESH_TOKEN</code>。</li><li>默认命令为 <code>statuses user_timeline/biz</code>；若命令 schema 要求目标账号 ID，设置 <code>WEIBO_TARGET_USER_ID</code>。再将 <code>WEIBO_DATASET_ID</code> 加入 Dify 的服务端白名单。</li></ol></details>
       <ul class="mt-3 list-inside list-disc space-y-1 text-xs text-muted-foreground">
         <li>Controller：backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java</li>

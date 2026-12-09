@@ -91,10 +91,12 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout(redirect: boolean = true) {
-    try {
-      await logoutApi();
-    } catch {
-      // 不做任何处理
+    if (accessStore.accessToken) {
+      try {
+        await logoutApi();
+      } catch {
+        // Clear local credentials even when the server is unreachable or the token already expired.
+      }
     }
     resetAllStores();
     accessStore.setLoginExpired(false);

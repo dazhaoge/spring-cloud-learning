@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 
-/** Uses the published Dify vision chatflow to describe images that OCR cannot read. */
+/** Uses the published Dify vision chatflow to describe and transcribe uploaded images. */
 @Service
 public class DifyImageCaptionClient {
   private static final String IMPORT_USER_PREFIX = "knowledge-image-import-";

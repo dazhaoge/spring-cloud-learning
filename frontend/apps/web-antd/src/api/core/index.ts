@@ -5,5 +5,4 @@ export * from './knowledge';
 export * from './logs';
 export * from './menu';
 export * from './rbac';
-export * from './seckill';
 export * from './user';

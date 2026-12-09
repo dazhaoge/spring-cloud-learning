@@ -3,24 +3,33 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { message } from 'ant-design-vue';
 
-import {
-  createSeckillOrderApi,
-  getSeckillActivityApi,
-  getSeckillOrderApi,
-} from '#/api/core/seckill';
-import type { SeckillOrderStatus } from '#/api/core/seckill';
 import { getOperationLogsApi } from '#/api/core/logs';
 import type { OperationLog } from '#/api/core/logs';
 import {
   getCacheDemoFormApi,
   getJvmMetricsApi,
-  getWalletAccountsApi,
-  getWalletProjectionApi,
   reindexFormsInEsApi,
   searchFormsInEsApi,
-  transferWalletApi,
 } from '#/api/core/backend-demos';
-import type { CacheDemoForm, JvmMetrics, WalletAccount, WalletProjection, WalletTransfer } from '#/api/core/backend-demos';
+import type { CacheDemoForm, JvmMetrics } from '#/api/core/backend-demos';
+import {
+  addCartItemApi,
+  cancelCommerceOrderApi,
+  confirmCartApi,
+  getCartApi,
+  getCommerceLedgerApi,
+  getCommerceOrdersApi,
+  getCommerceWalletApi,
+  getManageableProductsApi,
+  getStoreProductsApi,
+  getStoreInventoryApi,
+  payCommerceOrderApi,
+  publishProductApi,
+  removeCartItemApi,
+  unpublishProductApi,
+  updateCartQuantityApi,
+} from '#/api/core/commerce';
+import type { CartLine, CommerceOrder, CommercePayment, DemoWallet, PaymentLedgerEntry, StoreProduct } from '#/api/core/commerce';
 
 import BackendSourceCode from './BackendSourceCode.vue';
 import {
@@ -31,27 +40,11 @@ import type { BackendLesson, BackendLessonGuide } from './lessons';
 
 const route = useRoute();
 const moduleId = computed(() => route.path.split('/').at(-1) ?? '');
-const activityId = 1001;
-const remainingStock = ref<number | null>(null);
-const confirmedStock = ref<number | null>(null);
-const submitting = ref(false);
-const seckillMessage = ref('');
-const order = ref<SeckillOrderStatus | null>(null);
 const logRows = ref<OperationLog[]>([]);
 const logPage = ref(1);
 const logTotal = ref(0);
 const logKeyword = ref('');
 const loadingLogs = ref(false);
-const walletAccounts = ref<WalletAccount[]>([]);
-const walletFrom = ref('DEMO-1001');
-const walletTo = ref('DEMO-1002');
-const walletAmount = ref(10);
-const walletBusy = ref(false);
-const walletError = ref('');
-const walletResult = ref<WalletTransfer | null>(null);
-const walletProjection = ref<WalletProjection | null>(null);
-const lastTransfer = ref<{ key: string; data: { fromAccount: string; toAccount: string; amount: number } } | null>(null);
-const walletTotal = computed(() => walletAccounts.value.reduce((sum, account) => sum + account.balance, 0));
 const cacheId = ref(1);
 const cacheBusy = ref(false);
 const cacheResult = ref<CacheDemoForm | null>(null);
@@ -63,62 +56,30 @@ const reindexMessage = ref('');
 const jvmMetrics = ref<JvmMetrics | null>(null);
 const jvmBusy = ref(false);
 const jvmError = ref('');
-const orderStatusText = computed(() => {
-  const status = order.value?.status;
-  if (status === 'PENDING') return '订单处理中，正在等待后端异步落库';
-  if (status === 'SUCCEEDED') return '下单成功，库存占用已确认';
-  if (status === 'FAILED') return '下单失败，系统正在回补预占库存';
-  return '';
+const storeProducts = ref<StoreProduct[]>([]);
+const productStocks = ref<{ productId: number; total: number; available: number; reserved: number; sold: number; version: number }[]>([]);
+const canManageProducts = ref(false);
+const storeCart = ref<CartLine[]>([]);
+const commerceOrders = ref<CommerceOrder[]>([]);
+const commerceWallet = ref<DemoWallet | null>(null);
+const commerceLedger = ref<PaymentLedgerEntry[]>([]);
+const commerceBusy = ref(false);
+const hasActiveCheckout = computed(() => commerceOrders.value.some((order) =>
+  ['PENDING_INVENTORY', 'PENDING_PAYMENT', 'PAYMENT_PROCESSING'].includes(order.status),
+));
+const commerceError = ref('');
+const checkoutKey = ref<string | null>(null);
+const paymentKeys = ref(new Map<string, string>());
+const commerceMessage = ref('');
+const lastCommercePayment = ref<CommercePayment | null>(null);
+const cartTotal = computed(() => {
+  let total = 0;
+  for (const line of storeCart.value) {
+    const product = storeProducts.value.find((item) => item.id === line.productId);
+    if (product) total += product.price * line.quantity;
+  }
+  return total;
 });
-
-async function loadWallet() {
-  walletAccounts.value = await getWalletAccountsApi();
-  if (!walletAccounts.value.some((account) => account.accountNo === walletFrom.value)) {
-    walletFrom.value = walletAccounts.value[0]?.accountNo ?? '';
-  }
-  if (!walletAccounts.value.some((account) => account.accountNo === walletTo.value) || walletTo.value === walletFrom.value) {
-    walletTo.value = walletAccounts.value.find((account) => account.accountNo !== walletFrom.value)?.accountNo ?? '';
-  }
-}
-
-async function refreshWalletProjection(accountNo: string) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    walletProjection.value = await getWalletProjectionApi(accountNo);
-    if (walletProjection.value.synchronizedView) return;
-    await new Promise((resolve) => window.setTimeout(resolve, 300));
-  }
-}
-
-async function submitTransfer(retry = false) {
-  if (walletBusy.value) return;
-  const data = retry ? lastTransfer.value?.data : {
-    fromAccount: walletFrom.value,
-    toAccount: walletTo.value,
-    amount: Number(walletAmount.value),
-  };
-  if (!data) return;
-  const key = retry ? lastTransfer.value?.key : globalThis.crypto.randomUUID();
-  if (!key) return;
-  walletBusy.value = true;
-  walletError.value = '';
-  try {
-    if (!retry) lastTransfer.value = { key, data };
-    walletResult.value = await transferWalletApi(key, data);
-  } catch (error) {
-    walletError.value = error instanceof Error ? error.message : '交易请求失败，请检查服务日志。';
-    walletBusy.value = false;
-    return;
-  }
-  try {
-    await loadWallet();
-    if (walletResult.value?.status === 'SUCCEEDED') await refreshWalletProjection(data.fromAccount);
-  } catch {
-    walletError.value = '交易接口已返回结果，但刷新账户/投影失败；请点“刷新主账”核对，不要据此重复转账。';
-  } finally {
-    walletBusy.value = false;
-  }
-}
-
 async function loadCacheDemo() {
   cacheBusy.value = true;
   try { cacheResult.value = await getCacheDemoFormApi(Number(cacheId.value)); }
@@ -175,13 +136,159 @@ async function loadJvmMetrics() {
   }
 }
 
-async function loadActivity() {
+async function refreshCommerce() {
+  commerceBusy.value = true;
+  commerceError.value = '';
   try {
-    const result = await getSeckillActivityApi(activityId);
-    remainingStock.value = result.remainingStock;
-    confirmedStock.value = result.confirmedStock;
-  } catch {
-    seckillMessage.value = '读取活动库存失败，请确认后端服务与 Redis 已启动。';
+    const [products, cart, orders, wallet, ledger, stocks] = await Promise.all([
+      getStoreProductsApi(), getCartApi(), getCommerceOrdersApi(), getCommerceWalletApi(), getCommerceLedgerApi(), getStoreInventoryApi(),
+    ]);
+    storeProducts.value = products;
+    productStocks.value = stocks;
+    try {
+      storeProducts.value = await getManageableProductsApi();
+      canManageProducts.value = true;
+    } catch {
+      canManageProducts.value = false;
+    }
+    storeCart.value = cart;
+    commerceOrders.value = orders;
+    commerceWallet.value = wallet;
+    commerceLedger.value = ledger;
+  } catch (error) {
+    commerceError.value = error instanceof Error ? error.message : '电商示例读取失败，请确认 IDEA 中商品、库存、购物车、订单、支付服务均已启动。';
+  } finally {
+    commerceBusy.value = false;
+  }
+}
+
+async function addToCart(product: StoreProduct) {
+  commerceBusy.value = true;
+  commerceError.value = '';
+  try {
+    storeCart.value = await addCartItemApi(product.id, 1);
+    checkoutKey.value = null;
+    commerceMessage.value = `${product.name} 已加入购物车。订单服务会在确认下单时重新校验价格与上下架状态。`;
+  } catch (error) {
+    commerceError.value = error instanceof Error ? error.message : '加入购物车失败';
+  } finally {
+    commerceBusy.value = false;
+  }
+}
+
+async function setCartQuantity(line: CartLine, quantity: number) {
+  commerceBusy.value = true;
+  try {
+    storeCart.value = quantity <= 0
+      ? await removeCartItemApi(line.productId)
+      : await updateCartQuantityApi(line.productId, quantity);
+    checkoutKey.value = null;
+  } catch (error) {
+    commerceError.value = error instanceof Error ? error.message : '更新购物车失败';
+  } finally {
+    commerceBusy.value = false;
+  }
+}
+
+async function confirmCommerceOrder() {
+  if (commerceBusy.value || storeCart.value.length === 0) return;
+  commerceBusy.value = true;
+  commerceError.value = '';
+  commerceMessage.value = '';
+  try {
+    checkoutKey.value ??= globalThis.crypto.randomUUID();
+    const created = await confirmCartApi(checkoutKey.value);
+    checkoutKey.value = null;
+    commerceMessage.value = `订单 ${created.orderNo} 已创建。库存通过 Outbox + RabbitMQ 异步预留，库存确认后进入待支付。`;
+    await refreshCommerce();
+  } catch (error) {
+    commerceError.value = error instanceof Error ? `${error.message}；重试会复用同一个幂等键。` : '确认订单失败；重试会复用同一个幂等键。';
+  } finally {
+    commerceBusy.value = false;
+  }
+}
+
+async function payCommerceOrder(order: CommerceOrder) {
+  if (commerceBusy.value) return;
+  commerceBusy.value = true;
+  commerceError.value = '';
+  lastCommercePayment.value = null;
+  try {
+    let key = paymentKeys.value.get(order.orderNo);
+    if (!key) {
+      key = globalThis.crypto.randomUUID();
+      paymentKeys.value.set(order.orderNo, key);
+    }
+    lastCommercePayment.value = await payCommerceOrderApi(order.orderNo, key);
+    // 请求已被订单 Outbox 接收，正常响应后下一次支付尝试应使用新 key；网络异常才保留原 key 重试。
+    paymentKeys.value.delete(order.orderNo);
+    commerceMessage.value = `${lastCommercePayment.value.message}（${lastCommercePayment.value.paymentNo}）`;
+    await refreshCommerce();
+  } catch (error) {
+    commerceError.value = error instanceof Error ? `${error.message}；重试会复用同一个幂等键。` : '支付请求失败；重试会复用同一个幂等键。';
+  } finally {
+    commerceBusy.value = false;
+  }
+  if (lastCommercePayment.value?.status === 'PROCESSING') {
+    void pollCommercePayment(order.orderNo);
+  }
+}
+
+async function pollCommercePayment(orderNo: string) {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      const [orders, wallet, ledger, stocks] = await Promise.all([
+        getCommerceOrdersApi(), getCommerceWalletApi(), getCommerceLedgerApi(), getStoreInventoryApi(),
+      ]);
+      commerceOrders.value = orders;
+      commerceWallet.value = wallet;
+      commerceLedger.value = ledger;
+      productStocks.value = stocks;
+      const settledOrder = orders.find((item) => item.orderNo === orderNo);
+      if (settledOrder && settledOrder.status !== 'PAYMENT_PROCESSING') {
+        if (settledOrder.status === 'PAID') commerceMessage.value = `订单 ${orderNo} 已支付，余额与复式账本已刷新。`;
+        else if (settledOrder.status === 'PENDING_PAYMENT') commerceMessage.value = `订单 ${orderNo} 支付未成功，可在截止时间前重新支付。`;
+        else commerceMessage.value = `订单 ${orderNo} 当前状态：${settledOrder.status}。`;
+        return;
+      }
+    } catch {
+      // Keep the durable payment request accepted; the user can refresh manually if polling is interrupted.
+      return;
+    }
+  }
+  commerceMessage.value = `订单 ${orderNo} 仍在处理中。支付请求已持久化，可以稍后手动刷新订单与账本。`;
+}
+
+async function cancelOrder(order: CommerceOrder) {
+  commerceBusy.value = true;
+  commerceError.value = '';
+  try {
+    await cancelCommerceOrderApi(order.orderNo);
+    commerceMessage.value = '取消请求成功。订单服务使用状态 CAS，并通过 Outbox 通知库存服务释放预占。';
+    await refreshCommerce();
+  } catch (error) {
+    commerceError.value = error instanceof Error ? error.message : '取消订单失败';
+  } finally {
+    commerceBusy.value = false;
+  }
+}
+
+async function toggleProduct(product: StoreProduct) {
+  commerceBusy.value = true;
+  commerceError.value = '';
+  try {
+    await (product.status === 'ACTIVE'
+      ? unpublishProductApi(product.id)
+      : publishProductApi(product.id));
+    commerceMessage.value = product.status === 'ACTIVE' ? '商品已下架。' : '商品已上架。';
+    storeProducts.value = canManageProducts.value
+      ? await getManageableProductsApi()
+      : await getStoreProductsApi();
+  } catch (error) {
+    commerceError.value = error instanceof Error ? error.message : '商品状态更新失败；管理操作需要 product:manage 权限。';
+  } finally {
+    commerceBusy.value = false;
   }
 }
 
@@ -199,40 +306,10 @@ async function loadLogs(page = logPage.value) {
   }
 }
 
-async function startSeckill() {
-  if (submitting.value) return;
-  submitting.value = true;
-  seckillMessage.value = '';
-  order.value = null;
-  try {
-    const result = await createSeckillOrderApi(activityId);
-    seckillMessage.value = result.message;
-    if (!result.accepted || result.orderId === null) {
-      await loadActivity();
-      return;
-    }
-    const orderId = result.orderId;
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      order.value = await getSeckillOrderApi(orderId);
-      if (order.value.status !== 'PENDING') break;
-      await new Promise((resolve) => window.setTimeout(resolve, 500));
-    }
-    await loadActivity();
-    if (order.value?.status === 'FAILED') {
-      message.error('订单处理失败，预占库存已进入补偿流程。');
-    }
-  } catch {
-    seckillMessage.value = '请求失败，请查看后端日志。';
-  } finally {
-    submitting.value = false;
-  }
-}
-
 function initializeLesson(id: string) {
   if (id === 'jvm') void loadJvmMetrics();
-  if (id === 'seckill') void loadActivity();
   if (id === 'logging') void loadLogs(1);
-  if (id === 'transactions') void loadWallet().catch(() => { walletError.value = '读取演示账户失败，请先执行 wallet_* 数据表脚本。'; });
+  if (id === 'seckill' || id === 'transactions' || id === 'commerce') void refreshCommerce();
 }
 onMounted(() => initializeLesson(moduleId.value));
 watch(moduleId, initializeLesson);
@@ -246,6 +323,16 @@ const missingLesson: BackendLesson = {
   code: '',
   notes: [],
 };
+const commerceLesson: BackendLesson = {
+  title: '电商完整流程',
+  summary: '从商品展示、购物车、确认订单、库存预留、支付到账本核对，以及超时取消和库存释放，体验跨微服务的完整业务链路。',
+  steps: ['浏览在售商品并加入购物车。', '确认订单后观察订单 Outbox、RabbitMQ 和库存服务的异步预留结果。', '库存预留成功后为待支付订单付款，刷新订单与复式账本。', '在截止时间前取消订单，或观察超时任务释放库存。'],
+  configTitle: '本地服务',
+  config: 'IDEA 启动 Gateway、Product、Cart、Order、Inventory、Payment 服务；Docker Compose 只启动 MySQL、Nacos、Redis 和 RabbitMQ。',
+  codeTitle: '业务链路',
+  code: '商品 → 购物车 → 订单 Outbox → RabbitMQ → 库存预留 → 支付 Outbox → 订单 PAID；取消与超时通过 Outbox 释放库存。',
+  notes: ['演示钱包不是实际支付渠道。', '需要对商品进行上下架时使用具有 product:manage 权限的管理员账号。'],
+};
 const emptyGuide: BackendLessonGuide = {
   files: [],
   verify: [],
@@ -253,6 +340,7 @@ const emptyGuide: BackendLessonGuide = {
   exercises: [],
 };
 const lesson = computed(() => {
+  if (moduleId.value === 'commerce') return commerceLesson;
   return backendLessons[moduleId.value] ?? missingLesson;
 });
 const guide = computed(() => backendLessonGuides[moduleId.value] ?? emptyGuide);
@@ -272,7 +360,7 @@ async function copyInterviewSummary() {
 <template>
   <main class="space-y-5 p-6 text-foreground">
     <header class="rounded-lg border border-border bg-card p-5 text-card-foreground">
-      <p class="text-sm text-primary">Spring Cloud 后端教程</p>
+      <p class="text-sm text-primary">{{ moduleId === 'commerce' ? '功能示例' : 'Spring Cloud 后端教程' }}</p>
       <h1 class="mt-2 text-2xl font-semibold">{{ lesson.title }}</h1>
       <p class="mt-2 text-muted-foreground">{{ lesson.summary }}</p>
     </header>
@@ -339,6 +427,47 @@ async function copyInterviewSummary() {
       </ol>
     </section>
 
+    <section v-if="lesson.designRationale?.length || lesson.alternatives?.length" class="space-y-6 rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">
+      <div v-if="lesson.designRationale?.length">
+        <h2 class="text-lg font-semibold">为什么这样设计</h2>
+        <p class="mt-1 text-sm text-muted-foreground">先看每个技术选择保护的业务不变量，再看它带来的代价和边界。</p>
+        <div class="mt-4 overflow-x-auto rounded-md border border-border">
+          <table class="w-full min-w-[760px] text-left text-sm">
+            <thead class="bg-muted text-muted-foreground">
+              <tr><th class="p-3">设计选择</th><th class="p-3">为什么</th><th class="p-3">代价与边界</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in lesson.designRationale" :key="item.decision" class="border-t border-border align-top">
+                <th scope="row" class="p-3 font-medium">{{ item.decision }}</th>
+                <td class="p-3 leading-6 text-muted-foreground">{{ item.reason }}</td>
+                <td class="p-3 leading-6 text-muted-foreground">{{ item.tradeoff }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div v-if="lesson.alternatives?.length">
+        <h2 class="text-lg font-semibold">其他方案对比</h2>
+        <p class="mt-1 text-sm text-muted-foreground">没有适合所有流量和一致性要求的单一方案；按业务约束选择，并用压测和故障演练验证。</p>
+        <div class="mt-4 overflow-x-auto rounded-md border border-border">
+          <table class="w-full min-w-[900px] text-left text-sm">
+            <thead class="bg-muted text-muted-foreground">
+              <tr><th class="p-3">方案</th><th class="p-3">优点</th><th class="p-3">代价 / 风险</th><th class="p-3">适用场景</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in lesson.alternatives" :key="item.option" class="border-t border-border align-top">
+                <th scope="row" class="p-3 font-medium">{{ item.option }}</th>
+                <td class="p-3 leading-6 text-muted-foreground">{{ item.advantage }}</td>
+                <td class="p-3 leading-6 text-muted-foreground">{{ item.downside }}</td>
+                <td class="p-3 leading-6 text-muted-foreground">{{ item.whenToUse }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <section v-if="lesson.interviewQuestions?.length" class="space-y-3 rounded-lg border border-border bg-card p-5 text-card-foreground">
       <div class="mb-4">
         <h2 class="text-lg font-semibold">{{ lesson.title }}：面试八股问答</h2>
@@ -363,10 +492,23 @@ async function copyInterviewSummary() {
       <p class="mt-4 whitespace-pre-line text-sm leading-7 text-foreground">{{ lesson.interviewSummary }}</p>
     </section>
 
-    <section v-if="['transactions', 'cache-defense', 'elasticsearch'].includes(moduleId)" class="rounded-lg border border-border bg-card p-5 text-card-foreground">
+    <section v-if="['seckill', 'transactions', 'commerce', 'cache-defense', 'elasticsearch'].includes(moduleId)" class="rounded-lg border border-border bg-card p-5 text-card-foreground">
       <h2 class="font-semibold">后端处理流程图</h2>
-      <div v-if="moduleId === 'transactions'" class="mt-4 grid gap-3 text-center text-sm md:grid-cols-5">
-        <div class="rounded-md border border-border bg-muted p-3">HTTP 请求<br />Idempotency-Key</div><div class="rounded-md border border-border p-3">锁账户<br />条件扣款</div><div class="rounded-md border border-primary/40 bg-primary/5 p-3">MySQL 本地事务<br />余额 + 分录 + Outbox</div><div class="rounded-md border border-border p-3">Relay + Confirm<br />RabbitMQ</div><div class="rounded-md border border-border p-3">eventId 去重<br />version 更新投影</div>
+      <div v-if="moduleId === 'seckill'" class="mt-4 grid gap-3 text-center text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-md border border-border bg-muted p-3"><strong>1. 商品 / 购物车</strong><br />product-service、cart-service<br /><span class="text-xs text-muted-foreground">只传商品 ID 和数量</span></div>
+        <div class="rounded-md border border-border p-3"><strong>2. 订单确认</strong><br />order-service 本地事务<br /><span class="text-xs text-muted-foreground">订单快照 + Outbox</span></div>
+        <div class="rounded-md border border-primary/40 bg-primary/5 p-3"><strong>3. Outbox Relay</strong><br />RabbitMQ 持久队列<br /><span class="text-xs text-muted-foreground">Confirm 后标已发布</span></div>
+        <div class="rounded-md border border-border p-3"><strong>4. Redis Lua 闸门</strong><br />inventory-service<br /><span class="text-xs text-muted-foreground">全实例限制在途事务数</span></div>
+        <div class="rounded-md border border-border p-3"><strong>5. 库存本地事务</strong><br />排序锁行、全量校验<br /><span class="text-xs text-muted-foreground">MySQL 才是库存权威</span></div>
+        <div class="rounded-md border border-primary/40 bg-primary/5 p-3"><strong>6. 支付请求</strong><br />PAYMENT_PROCESSING + Outbox<br /><span class="text-xs text-muted-foreground">命令可重试、不丢失</span></div>
+        <div class="rounded-md border border-border p-3"><strong>7. 资金事务</strong><br />买家扣款 + 商户入账<br /><span class="text-xs text-muted-foreground">复式流水 + 支付 Outbox</span></div>
+        <div class="rounded-md border border-border p-3"><strong>8. 订单完成 / 超时取消</strong><br />PAID + 库存 commit<br /><span class="text-xs text-muted-foreground">或 CANCELLED + 库存 release</span></div>
+      </div>
+      <div v-else-if="moduleId === 'transactions'" class="mt-4 grid gap-3 text-center text-sm md:grid-cols-5">
+        <div class="rounded-md border border-border bg-muted p-3">付款请求<br />订单状态 CAS</div><div class="rounded-md border border-border p-3">状态 + 支付命令<br />同事务写 Outbox</div><div class="rounded-md border border-primary/40 bg-primary/5 p-3">支付服务事务<br />借方扣款 + 商户入账 + 双分录</div><div class="rounded-md border border-border p-3">支付 Outbox<br />Confirm + RabbitMQ</div><div class="rounded-md border border-border p-3">结果消费去重<br />订单 PAID + 库存确认</div>
+      </div>
+      <div v-else-if="moduleId === 'commerce'" class="mt-4 grid gap-3 text-center text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-md border border-border bg-muted p-3">商品 / 购物车<br />Product + Cart</div><div class="rounded-md border border-border p-3">订单 + Outbox<br />订单库本地事务</div><div class="rounded-md border border-primary/40 bg-primary/5 p-3">RabbitMQ + 库存预留<br />库存服务幂等消费</div><div class="rounded-md border border-border p-3">支付 + 复式账本<br />超时取消 / 释放库存</div>
       </div>
       <div v-else-if="moduleId === 'cache-defense'" class="mt-4 grid gap-3 text-center text-sm md:grid-cols-4">
         <div class="rounded-md border border-border p-3">请求 ID<br />参数校验</div><div class="rounded-md border border-border p-3">Redis 命中？<br />返回缓存</div><div class="rounded-md border border-border p-3">SET NX 锁<br />再次检查缓存</div><div class="rounded-md border border-primary/40 bg-primary/5 p-3">MySQL 回源<br />空值 TTL / 随机 TTL</div>
@@ -380,8 +522,8 @@ async function copyInterviewSummary() {
     <section v-if="moduleId === 'logging'" class="rounded-lg border border-border bg-card p-5 text-card-foreground">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-semibold">秒杀业务审计日志</h2>
-          <p class="mt-1 text-sm text-muted-foreground">记录参与、异步下单和库存补偿结果；访问接口要求 user:list 管理权限。</p>
+          <h2 class="text-lg font-semibold">业务审计日志</h2>
+          <p class="mt-1 text-sm text-muted-foreground">记录业务操作和处理结果；访问接口要求 user:list 管理权限。</p>
         </div>
         <div class="flex gap-2">
           <input v-model="logKeyword" class="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground" placeholder="搜索用户、操作或结果" @keyup.enter="loadLogs(1)" />
@@ -395,7 +537,7 @@ async function copyInterviewSummary() {
             <tr v-for="row in logRows" :key="row.id" class="border-b border-border/70">
               <td class="p-3">{{ row.createdAt }}</td><td class="p-3">{{ row.username }}</td><td class="p-3">{{ row.action }}</td><td class="p-3">{{ row.detail }}</td><td class="p-3">{{ row.result }}</td>
             </tr>
-            <tr v-if="!loadingLogs && logRows.length === 0"><td colspan="5" class="p-6 text-center text-muted-foreground">暂无日志；先在秒杀教程页完成一次操作。</td></tr>
+            <tr v-if="!loadingLogs && logRows.length === 0"><td colspan="5" class="p-6 text-center text-muted-foreground">暂无日志。</td></tr>
           </tbody>
         </table>
       </div>
@@ -405,50 +547,83 @@ async function copyInterviewSummary() {
       </div>
     </section>
 
-    <section v-if="moduleId === 'seckill'" class="rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">
-      <div class="flex flex-wrap items-center justify-between gap-4">
+    <section v-if="moduleId === 'seckill' || moduleId === 'commerce'" class="space-y-5 rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div><h2 class="text-lg font-semibold">生产式电商业务闭环</h2><p class="mt-1 text-sm text-muted-foreground">秒杀与普通购买共用下单、库存、支付、取消链路。先登录，再加入商品、确认订单并使用演示钱包付款。</p></div>
+        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50" :disabled="commerceBusy" @click="refreshCommerce">{{ commerceBusy ? '刷新中…' : '刷新商品 / 订单 / 账本' }}</button>
+      </div>
+      <p v-if="commerceError" class="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{{ commerceError }}</p>
+      <p v-if="commerceMessage" class="rounded-md bg-primary/10 p-3 text-sm">{{ commerceMessage }}</p>
+
+      <div class="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
         <div>
-          <h2 class="text-lg font-semibold">可交互秒杀：学习活动 #{{ activityId }}</h2>
-          <p class="mt-1 text-sm text-muted-foreground">真实调用后端接口，经 Redis Lua 预占、RabbitMQ 异步处理订单。</p>
+          <div class="mb-3 flex items-center justify-between"><h3 class="font-semibold">商品展示与上下架</h3><span class="text-xs text-muted-foreground">管理员商品管理需要 product:manage</span></div>
+          <div class="grid gap-3 md:grid-cols-2">
+            <article v-for="product in storeProducts" :key="product.id" class="rounded-md border border-border p-4">
+              <div class="flex items-start justify-between gap-2"><div><h4 class="font-medium">{{ product.name }}</h4><p class="text-xs text-muted-foreground">{{ product.sku }} · 商品 #{{ product.id }}</p></div><span class="rounded bg-muted px-2 py-1 text-xs">{{ product.status }}</span></div>
+              <p class="mt-2 min-h-10 text-sm text-muted-foreground">{{ product.description }}</p>
+              <p class="mt-3 text-lg font-semibold">¥ {{ Number(product.price).toFixed(2) }}</p>
+              <p class="mt-1 text-xs text-muted-foreground">库存：{{ productStocks.find((stock) => stock.productId === product.id)?.available ?? 0 }} 可售 · {{ productStocks.find((stock) => stock.productId === product.id)?.reserved ?? 0 }} 预留 · 价格版本 {{ product.priceVersion }}</p>
+              <div class="mt-3 flex gap-2">
+                <button v-if="product.status === 'ACTIVE'" type="button" class="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="commerceBusy" @click="addToCart(product)">加入购物车</button>
+                <button v-if="canManageProducts" type="button" class="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50" :disabled="commerceBusy" @click="toggleProduct(product)">{{ product.status === 'ACTIVE' ? '下架' : '上架' }}</button>
+              </div>
+            </article>
+            <p v-if="!commerceBusy && storeProducts.length === 0" class="rounded-md border border-dashed border-border p-5 text-sm text-muted-foreground">没有可展示商品。请确认商品服务已启动，并检查当前账号权限。</p>
+          </div>
         </div>
-        <div class="flex gap-6 text-right">
-          <div><p class="text-sm text-muted-foreground">可用库存（含预占）</p><p class="text-3xl font-bold tabular-nums">{{ remainingStock ?? '—' }}</p></div>
-          <div><p class="text-sm text-muted-foreground">MySQL 已确认成交后剩余</p><p class="text-3xl font-bold tabular-nums">{{ confirmedStock ?? '—' }}</p></div>
+
+        <aside class="rounded-md border border-border p-4">
+          <div class="flex items-center justify-between"><h3 class="font-semibold">购物车</h3><span class="text-sm text-muted-foreground">¥ {{ cartTotal.toFixed(2) }}</span></div>
+          <div v-if="storeCart.length" class="mt-3 space-y-3">
+            <div v-for="line in storeCart" :key="line.productId" class="flex items-center justify-between gap-3 border-b border-border pb-3 text-sm">
+              <div class="min-w-0"><p class="truncate">{{ storeProducts.find((product) => product.id === line.productId)?.name ?? `商品 #${line.productId}` }}</p><p class="text-xs text-muted-foreground">¥ {{ Number(storeProducts.find((product) => product.id === line.productId)?.price ?? 0).toFixed(2) }}</p></div>
+              <div class="flex shrink-0 items-center gap-2"><button type="button" class="rounded border border-border px-2 py-1" :disabled="commerceBusy" @click="setCartQuantity(line, line.quantity - 1)">−</button><span>{{ line.quantity }}</span><button type="button" class="rounded border border-border px-2 py-1" :disabled="commerceBusy || line.quantity >= 99" @click="setCartQuantity(line, line.quantity + 1)">+</button></div>
+            </div>
+            <button type="button" class="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" :disabled="commerceBusy || storeCart.length === 0 || hasActiveCheckout" @click="confirmCommerceOrder">{{ hasActiveCheckout ? '请先处理未完成订单' : '确认订单' }}</button>
+            <p class="text-xs leading-5 text-muted-foreground">服务端以商品服务的当前价格为准，不采信购物车价格。一个用户同时只保留一张未完成订单，避免重复提交和异步清购物车造成重复购买。</p>
+          </div>
+          <p v-else class="mt-4 text-sm text-muted-foreground">购物车为空。加入商品后确认下单。</p>
+          <div class="mt-5 border-t border-border pt-4">
+            <h4 class="font-medium">演示钱包</h4>
+            <p v-if="commerceWallet" class="mt-2 text-sm">{{ commerceWallet.ownerName }} · {{ commerceWallet.accountNo }}</p>
+            <p v-if="commerceWallet" class="text-xl font-semibold">¥ {{ Number(commerceWallet.balance).toFixed(2) }}</p>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">这是本地教学钱包，不是真实支付渠道。支付服务在同一事务内扣买家、入商户账并写双分录与 Outbox。</p>
+          </div>
+        </aside>
+      </div>
+
+      <div class="border-t border-border pt-4">
+        <h3 class="mb-3 font-semibold">我的订单与支付状态</h3>
+        <div class="space-y-3">
+          <article v-for="orderItem in commerceOrders" :key="orderItem.orderNo" class="rounded-md border border-border p-4">
+            <div class="flex flex-wrap items-center justify-between gap-3"><div><p class="font-medium">{{ orderItem.orderNo }} <span class="ml-2 rounded bg-muted px-2 py-1 text-xs">{{ orderItem.status }}</span></p><p class="mt-1 text-xs text-muted-foreground">创建于 {{ orderItem.createdAt }} · 截止 {{ orderItem.paymentDeadline ?? '—' }}</p></div><div class="flex items-center gap-2"><strong>¥ {{ Number(orderItem.totalAmount).toFixed(2) }}</strong><button v-if="orderItem.status === 'PENDING_PAYMENT'" type="button" class="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50" :disabled="commerceBusy" @click="payCommerceOrder(orderItem)">付款</button><button v-if="orderItem.status === 'PENDING_PAYMENT'" type="button" class="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50" :disabled="commerceBusy" @click="cancelOrder(orderItem)">取消</button></div></div>
+            <p class="mt-2 text-xs text-muted-foreground">{{ orderItem.items.map((item) => `${item.name} × ${item.quantity}（¥${Number(item.price).toFixed(2)}）`).join('；') }}</p>
+          </article>
+          <p v-if="commerceOrders.length === 0" class="text-sm text-muted-foreground">暂无订单。服务端订单只在库存预留成功后清空购物车。</p>
         </div>
       </div>
-      <div class="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" class="rounded-md bg-primary px-5 py-2 font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50" :disabled="submitting || remainingStock === 0" @click="startSeckill">
-          {{ submitting ? '提交中…' : remainingStock === 0 ? '已售罄' : '立即秒杀' }}
-        </button>
-        <button type="button" class="rounded-md border border-border px-4 py-2" :disabled="submitting" @click="loadActivity">刷新库存</button>
-        <span class="text-sm text-muted-foreground">{{ seckillMessage }}</span>
+
+      <details class="rounded-md border border-border p-4">
+        <summary class="cursor-pointer font-medium">查看支付双分录账本（最近 50 条）</summary>
+        <div class="mt-3 overflow-x-auto"><table class="w-full min-w-[620px] text-left text-sm"><thead class="border-b border-border text-muted-foreground"><tr><th class="p-2">时间</th><th class="p-2">支付单</th><th class="p-2">科目</th><th class="p-2">分录类型</th><th class="p-2">金额（负数为支出）</th></tr></thead><tbody><tr v-for="(entry, index) in commerceLedger" :key="`${entry.paymentNo}-${entry.accountNo}-${index}`" class="border-b border-border/70"><td class="p-2">{{ entry.createdAt }}</td><td class="p-2">{{ entry.paymentNo }}</td><td class="p-2">{{ entry.accountNo }}</td><td class="p-2">{{ entry.entryType }}</td><td class="p-2">{{ Number(entry.amount).toFixed(2) }}</td></tr><tr v-if="commerceLedger.length === 0"><td colspan="5" class="p-4 text-center text-muted-foreground">还没有支付分录。</td></tr></tbody></table></div>
+      </details>
+      <div class="rounded-md bg-muted p-4 text-sm leading-6 text-muted-foreground">
+        <p><strong class="text-foreground">生产链路：</strong>订单与库存预留命令同事务写入订单 Outbox；Relay 收到 RabbitMQ Confirm 后标记已投递。库存服务幂等消费、按 SKU 排序锁行并一次性预留，结果再通过库存 Outbox 回传。</p>
+        <p class="mt-2">付款服务先让订单状态 CAS 到 PAYMENT_PROCESSING，再在支付库事务中完成扣款、商户入账、双分录和支付 Outbox。支付成功事件促使订单变 PAID，并发出库存确认命令；超时任务只取消仍处于 PENDING_PAYMENT 的订单，释放库存也走 Outbox。</p>
+        <p class="mt-2">Outbox + 至少一次投递 + 消费去重不等于“消息只发一次”。本地示例的五个服务暂共用一套 MySQL 实例和 schema，但表独立、跨服务只走 HTTP/MQ；生产应分库、分账号，并配置死信队列、告警、对账、密钥轮换和外部支付渠道回调验签。</p>
       </div>
-      <p v-if="order" class="mt-4 rounded-md bg-muted p-3 text-sm">
-        订单 #{{ order.orderId }}：{{ orderStatusText }}（{{ order.status }}）
-      </p>
-      <p class="mt-3 text-xs text-muted-foreground">需要先登录。Redis 只预占防止并发超卖；RabbitMQ 消费成功后，MySQL 在同一事务内扣减最终库存并确认订单。失败则释放预占。</p>
     </section>
 
     <section v-if="moduleId === 'transactions'" class="space-y-4 rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">
       <div class="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 class="text-lg font-semibold">交互转账：MySQL 主账 + RabbitMQ 投影</h2><p class="mt-1 text-sm text-muted-foreground">账户余额合计：{{ walletTotal.toFixed(2) }}。转账失败时整笔 SQL 事务回滚。</p></div>
-        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="walletBusy" @click="loadWallet">刷新主账</button>
+        <div><h2 class="text-lg font-semibold">电商支付账户与不可变分录</h2><p class="mt-1 text-sm text-muted-foreground">在“秒杀实战”菜单完成商品购买后，这里核对买家余额与支付服务的复式账本。</p></div>
+        <button type="button" class="rounded-md border border-border px-3 py-2 text-sm" :disabled="commerceBusy" @click="refreshCommerce">刷新支付主账</button>
       </div>
-      <p v-if="walletError" class="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{{ walletError }}</p>
-      <div class="grid gap-3 md:grid-cols-2">
-        <article v-for="account in walletAccounts" :key="account.accountNo" class="rounded-md border border-border p-4">
-          <div class="flex justify-between gap-3"><span>{{ account.displayName }} · {{ account.accountNo }}</span><strong>{{ account.balance.toFixed(2) }}</strong></div>
-          <p class="mt-1 text-xs text-muted-foreground">主账版本 {{ account.version }}</p>
-        </article>
-      </div>
-      <div class="grid gap-3 md:grid-cols-4">
-        <label class="text-sm">转出账户<select v-model="walletFrom" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2"><option v-for="account in walletAccounts" :key="account.accountNo" :value="account.accountNo">{{ account.accountNo }}</option></select></label>
-        <label class="text-sm">转入账户<select v-model="walletTo" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2"><option v-for="account in walletAccounts" :key="account.accountNo" :value="account.accountNo">{{ account.accountNo }}</option></select></label>
-        <label class="text-sm">金额<input v-model.number="walletAmount" type="number" min="0.01" step="0.01" class="mt-1 w-full rounded-md border border-border bg-background px-3 py-2" /></label>
-        <div class="flex items-end gap-2"><button type="button" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" :disabled="walletBusy || walletAccounts.length < 2" @click="submitTransfer()">{{ walletBusy ? '处理中…' : '提交转账' }}</button><button type="button" class="rounded-md border border-border px-3 py-2 text-sm disabled:opacity-50" :disabled="walletBusy || !lastTransfer" @click="submitTransfer(true)">重复发送同一请求</button></div>
-      </div>
-      <p v-if="walletResult" class="rounded-md bg-muted p-3 text-sm">交易 #{{ walletResult.transferId }}：{{ walletResult.status }} · {{ walletResult.message }} · {{ walletResult.duplicateRequest ? '幂等结果' : '新请求' }}</p>
-      <p v-if="walletProjection" class="text-sm text-muted-foreground">{{ walletProjection.accountNo }} 异步余额投影：{{ walletProjection.balance ?? '等待首次同步' }}；{{ walletProjection.synchronizedView ? '已与主账版本同步' : '正在同步，资金主账以账户列表为准' }}</p>
+      <p v-if="commerceError" class="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{{ commerceError }}</p>
+      <article v-if="commerceWallet" class="max-w-md rounded-md border border-border p-4"><p class="text-sm text-muted-foreground">{{ commerceWallet.ownerName }} · {{ commerceWallet.accountNo }}</p><p class="mt-2 text-2xl font-semibold">¥ {{ Number(commerceWallet.balance).toFixed(2) }}</p><p class="mt-1 text-xs text-muted-foreground">主账版本 {{ commerceWallet.version }} · 支付事务失败会回滚余额和账本分录</p></article>
+      <div class="overflow-x-auto rounded-md border border-border"><table class="w-full min-w-[620px] text-left text-sm"><thead class="bg-muted text-muted-foreground"><tr><th class="p-3">时间</th><th class="p-3">支付单</th><th class="p-3">账户</th><th class="p-3">借/贷</th><th class="p-3">金额</th></tr></thead><tbody><tr v-for="(entry, index) in commerceLedger" :key="`${entry.paymentNo}-${entry.accountNo}-${index}`" class="border-t border-border"><td class="p-3">{{ entry.createdAt }}</td><td class="p-3">{{ entry.paymentNo }}</td><td class="p-3">{{ entry.accountNo }}</td><td class="p-3">{{ entry.entryType }}</td><td class="p-3">{{ Number(entry.amount).toFixed(2) }}</td></tr><tr v-if="commerceLedger.length === 0" class="border-t border-border"><td colspan="5" class="p-5 text-center text-muted-foreground">暂无支付分录，先前往秒杀实战页面完成下单和付款。</td></tr></tbody></table></div>
+      <p class="text-xs leading-5 text-muted-foreground">一次成功支付必须同时生成买家负数借方和商户正数贷方，金额合计为 0。这个本地演示钱包不是实际收单渠道；真实支付还需要回调验签、重放保护、退款冲正和渠道对账。</p>
     </section>
 
     <section v-if="moduleId === 'cache-defense'" class="rounded-lg border border-primary/30 bg-card p-5 text-card-foreground">

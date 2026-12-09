@@ -4,7 +4,7 @@
 
 ## 1. 先认清项目在做什么
 
-浏览器把 HTTP 请求发给 Gateway，Gateway 根据路径转发到业务微服务。账号服务管理登录、用户和 RBAC；表单服务演示 MyBatis-Plus CRUD 与秒杀。两个服务通过 MySQL 保存业务数据，通过 Nacos 发现彼此；表单服务通过 OpenFeign 请求账号服务；Redis 用于秒杀库存闸门。
+浏览器把 HTTP 请求发给 Gateway，Gateway 根据路径转发到业务微服务。账号服务管理登录、用户和 RBAC；表单服务演示 MyBatis-Plus CRUD；独立电商服务演示商品、库存、购物车、订单和支付。服务通过 Nacos 发现彼此，并用 OpenFeign/MQ 按职责通信。
 
 ```text
 浏览器 → Gateway :8081 → account-service :8082 → MySQL
@@ -134,11 +134,12 @@ HTTP JSON ← Controller ← VO 响应对象 ← Service  ← Entity ← MySQL
 JWT 阅读顺序：
 
 1. `AuthController.login`：接收登录请求并委托 `AccountAuthService`，通过后才签发令牌。
-2. `AccountAuthServiceImpl`：从 Mapper 读取用户的密码哈希，用 `PasswordEncoder.matches(请求密码, 数据库哈希)` 校验。BCrypt 是单向哈希，不是可解密的加密；不能用 `==` 比较，也不应自行解密。
-3. `AccountPasswordInitializer`：为已有但尚未设置哈希的学习账号生成 BCrypt 哈希；已设置哈希的账号不会在重启时被覆盖。首次演示密码为 `123456`。
-4. `backend/common/.../JwtService.java`：签发和验签，关注 subject 和过期时间。
-5. `account-service/security/JwtAuthFilter.java`：读取 `Authorization: Bearer ...`，验签后识别用户。
-6. `RbacServiceImpl`：通过 Mapper 读取用户角色与权限码；`SecurityConfig` 和 Controller 的 `@PreAuthorize` 进一步检查接口权限。
+2. `POST /api/auth/logout`：必须携带当前 Bearer Token；账号服务存储 Token 摘要到期时间，并通过内部权限接口让所有业务服务拒绝已撤销的令牌。
+3. `AccountAuthServiceImpl`：从 Mapper 读取用户的密码哈希，用 `PasswordEncoder.matches(请求密码, 数据库哈希)` 校验。BCrypt 是单向哈希，不是可解密的加密；不能用 `==` 比较，也不应自行解密。
+4. `AccountPasswordInitializer`：为已有但尚未设置哈希的学习账号生成 BCrypt 哈希；已设置哈希的账号不会在重启时被覆盖。首次演示密码为 `123456`。
+5. `backend/common/.../JwtService.java`：签发和验签，关注 subject 和过期时间。
+6. `account-service/security/JwtAuthFilter.java`：读取 `Authorization: Bearer ...`，验签后检查撤销记录，再识别用户。
+7. `RbacServiceImpl`：通过 Mapper 读取用户角色与权限码；`SecurityConfig` 和 Controller 的 `@PreAuthorize` 进一步检查接口权限。
 
 RBAC 表关系为 `demo_user → sys_user_role → sys_role → sys_role_permission → sys_permission`。菜单可见性不是安全边界；服务端的 `@PreAuthorize` 才是最终授权检查。`admin` 管理 RBAC；普通账号不能靠浏览器改按钮来提升权限。
 
@@ -150,9 +151,11 @@ $login = Invoke-RestMethod -Method Post http://localhost:8081/api/auth/login `
 $token = $login.data.accessToken
 Invoke-RestMethod http://localhost:8081/api/users/me `
   -Headers @{ Authorization = "Bearer $token" }
+Invoke-RestMethod -Method Post http://localhost:8081/api/auth/logout `
+  -Headers @{ Authorization = "Bearer $token" }
 ```
 
-先把 `$token` 理解为登录后的临时通行证。不要将密码放进 URL，也不要在日志中打印令牌。
+登出接口成功返回 204；同一个令牌再访问受保护 API 应返回 401。数据库只存 Token 摘要，不存完整 Bearer Token。不要将密码放进 URL，也不要在日志中打印令牌。
 
 ## 7. Nacos、Gateway 和微服务调用
 
@@ -176,33 +179,33 @@ Nacos 提供服务注册发现和配置中心。账号、表单、Gateway 的 `a
 
 ## 8. Redis 和秒杀
 
-一般缓存示例与秒杀示例要区分：缓存允许过期后从数据库重建；秒杀库存是并发控制状态，不能用普通的“先读取再写入”实现。
+本项目的“秒杀实战”菜单展示统一电商业务，不再使用表单服务的独立秒杀接口。业务拆成商品、库存、购物车、订单、支付五个服务，各自使用自己的 MySQL schema；同一服务内用 MyBatis-Plus 和本地事务，服务间只用 OpenFeign 或 RabbitMQ。
 
-本项目读码顺序：
+读码和操作顺序：
 
-1. `SeckillActivityInitializer` 用 `SET NX` 将活动 1001 初始库存设为 100，不覆盖已有库存。
-2. `SeckillController` 从 Spring Security `Authentication` 读取用户名，不信任客户端传的 userId。
-3. `SeckillServiceImpl` 执行 Redis Lua：检查活动、检查库存、检查用户是否重复，再原子预占库存。
-4. MyBatis-Plus 插入 `PENDING` 订单，再由 RabbitMQ Publisher Confirm 确认消息已入持久化队列。
-5. 消费者调用 `SeckillOrderProcessor`：先通过状态 CAS 抢占消费权，再在一个 MySQL 事务内条件扣减 `seckill_activity.stock` 并把订单改为 `SUCCEEDED`。
-6. 若 MySQL 最终库存为 0，事务不扣库存，订单标记 `FAILED`；消费重试耗尽进入死信时同样失败并幂等回补 Redis 预占。
-7. 数据库 `(activity_id, username)` 唯一索引是最终防重。已有数据库缺少订单 `status` 字段时，form-service 启动会检查并添加；活动库存表和 `operation_log` 表也会自动创建。
+1. HexHub 首次以有建库权限的账号执行 `backend/db/commerce-databases.sql`，建立 `learning_product`、`learning_inventory`、`learning_cart`、`learning_order`、`learning_payment` 五个逻辑库。
+2. 启动 MySQL、Nacos、Redis、RabbitMQ；在 IDEA 依次运行 account、product、inventory、cart、order、payment、Gateway。IDEA 微服务不由 Compose 启动。
+3. 商品服务只返回 ACTIVE 商品，商品管理权限由 `product:manage` 控制。购物车存商品 ID 和数量，不接收客户端价格。
+4. `OrderCheckoutService` 通过 Feign 读取购物车和可信商品报价；`OrderWriteService` 的本地事务写订单、价格快照、订单状态历史和库存预留 Outbox。
+5. `OrderOutboxRelay` 等 RabbitMQ Publisher Confirm 和路由成功后再标记事件已发布。业务写入代码不直接发送消息；Relay 出错会使用带退避的 Outbox 重试。
+6. `InventoryProcessingGate` 用 Redis Lua Sorted Set 发放带租约的全局并发令牌，限制多个库存服务实例同时写 MySQL 的数量。这个 Redis 闸门保护数据库吞吐，不代表可售库存。
+7. `InventoryService.reserve` 在库存库事务中按商品 ID 排序锁定所有行、先验证全部库存，再一次性预留全部商品。库存不足整单不扣；结果写入库存 Outbox，订单收到结果后才清购物车并开放支付。
+8. 支付时订单 CAS 从 `PENDING_PAYMENT` 进入 `PAYMENT_PROCESSING`，并在同一个订单库事务写入 `payment.requested` Outbox。支付消费者在支付库事务中扣买家、入商户、写借贷双分录和支付结果 Outbox。
+9. 订单收到支付结果后变成 `PAID` 并通知库存确认销售；失败可在期限内重试。超时调度只取消仍处于 `PENDING_PAYMENT` 的订单，取消和释放库存命令同事务写 Outbox。
 
-启动 Redis 后可用 `docker exec spring-learning-redis redis-cli GET seckill:activity:1001:stock` 查看库存。通过登录令牌请求：
+前端直接可交互地走完整流程。想观察高并发闸门可执行：
 
 ```powershell
-Invoke-RestMethod -Method Post http://localhost:8081/api/seckill/1001/orders `
-  -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' `
-  -Body '{"activityId":1001}'
+docker exec spring-learning-redis redis-cli ZCARD commerce:inventory:in-flight
 ```
 
-每个账号限一件，库存最多 100。前端学习路线 → 秒杀示例提供真实操作按钮，并轮询订单状态。页面分别展示 Redis 可用库存（含临时预占）和 MySQL 已确认成交后的库存。用 HexHub 执行 `SELECT stock FROM seckill_activity WHERE id=1001;` 查看最终库存。停止 RabbitMQ 再提交可验证生产端失败回补；消费端持续失败会走死信补偿。
+队列是可恢复的持久缓冲，Redis 令牌仅表示当前正在执行的库存事务数；最终库存查看 `learning_inventory.inventory_stock`，订单和状态历史查看 `learning_order.commerce_order` 与 `commerce_order_state_history`，资金分录查看 `learning_payment.payment_ledger_entry`。订单详情中的商品名和价格是不可变快照。
 
-Redis、MySQL 和 RabbitMQ 不能共享一个 ACID 事务。这里用 Saga 风格的“预占—确认—失败补偿”、订单状态 CAS 和幂等 Redis Lua 达到最终一致，而不是瞬时强一致。实际生产还要有 Outbox 发布器、库存对账、死信告警和人工补偿入口。
+Redis、MySQL 和 RabbitMQ 不能共享一个 ACID 事务。这里使用每服务本地事务 + Transactional Outbox + 至少一次消息 + 消费幂等 + Saga 状态机。DLQ 需告警、人工核对并安全重放。本地仍是单节点 MySQL/Redis/RabbitMQ，演示支付钱包也不连接支付机构；真实生产还要独立数据库账号、队列 HA、PSP 回调验签/退款、容量压测、对账和灾备演练。
 
 ## 9. 消息队列、日志、部署
 
-Compose 提供 RabbitMQ broker 和管理 UI：`http://localhost:15672`，账号 `learning`、密码 `learning_pass`。秒杀订单队列使用持久化队列、Publisher Confirm、消费重试、死信队列和 Jackson JSON 消息。死信补偿处理遇到数据库或 Redis 故障时会重新排队，避免吞掉库存回补任务。
+Compose 提供 RabbitMQ broker 和管理 UI：`http://localhost:15672`，账号 `learning`、密码 `learning_pass`。电商链路的订单、库存和支付服务都先把业务状态与待发事件写入各自 Outbox，再由 Relay 使用持久 RabbitMQ 队列、Publisher Confirm、消费重试、死信队列和 JSON 契约传递。Redis 只作为库存消费者的并发闸门；死信需告警、人工核对并安全重放。
 
 日志章节关注请求关联 ID、MDC、脱敏和 JSON 日志。生产环境通常将应用日志写入 stdout，由容器平台采集；不要记录密码、JWT、内部 token。
 
@@ -215,7 +218,7 @@ Compose 提供 RabbitMQ broker 和管理 UI：`http://localhost:15672`，账号 
 3. 新增表单后在 HexHub 查询 `demo_form`，再用关键词和不同分页参数查询。
 4. 用 `jack` 调用管理员 RBAC API，观察 403；用 `admin` 再试，观察权限差异。
 5. 查看 Nacos 服务列表，确认三个服务注册；从 Gateway 调用表单 API。
-6. 用同一账号两次参与秒杀，再用不同账号参与；对照 Redis 库存和 `seckill_order` 表。
+6. 在电商全链路页面加入商品、确认订单、等库存预留、支付，再对照五个服务 schema 中的订单状态、库存预留、支付账户与双分录账本。
 7. 改一个 DTO 校验规则，在 IDEA Build/Run 中验证失败响应；完成后恢复或保留明确的业务规则。
 
 每次只改一个点。先编译，再启动，再请求接口，最后查看数据库/Redis。遇到错误时记录命令、状态码、服务日志的首个根因和修复方法。

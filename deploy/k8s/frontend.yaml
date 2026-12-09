@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: learning-frontend
+  labels:
+    app: learning-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: learning-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: learning-frontend
+    spec:
+      # 私有镜像仓库需要先创建同命名空间的 regcred Secret。
+      # imagePullSecrets:
+      #   - name: regcred
+      containers:
+        - name: frontend
+          image: your-registry/spring-cloud-learning-frontend:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: API_UPSTREAM
+              value: gateway-service:8081
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 101
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: learning-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: learning-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# 需要集群已安装并配置 Ingress Controller；新集群也可评估 Gateway API。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: learning-frontend
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: learning.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: learning-frontend
+                port:
+                  number: 80

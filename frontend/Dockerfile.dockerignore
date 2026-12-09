@@ -1,0 +1,9 @@
+.git
+**/node_modules
+**/dist
+**/coverage
+**/target
+**/.pnpm-store
+**/.env
+**/.env.*.local
+**/*.log

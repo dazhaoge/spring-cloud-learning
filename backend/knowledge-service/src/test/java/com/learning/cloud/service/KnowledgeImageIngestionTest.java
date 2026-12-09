@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,7 +28,6 @@ import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFunction;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
-import org.mockito.ArgumentCaptor;
 
 class KnowledgeImageIngestionTest {
   @TempDir Path uploadDirectory;
@@ -39,7 +37,6 @@ class KnowledgeImageIngestionTest {
     KnowledgeIngestionJobMapper jobs = mock(KnowledgeIngestionJobMapper.class);
     KnowledgeSourceMapper sources = mock(KnowledgeSourceMapper.class);
     DifyKnowledgeClient dify = mock(DifyKnowledgeClient.class);
-    ImageOcrClient ocr = mock(ImageOcrClient.class);
     DifyImageCaptionClient caption = mock(DifyImageCaptionClient.class);
     KnowledgeIngestionJob job = new KnowledgeIngestionJob();
     job.setId("job-weibo-image");
@@ -57,18 +54,17 @@ class KnowledgeImageIngestionTest {
     when(jobs.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
     when(jobs.selectById("job-weibo-image")).thenReturn(job);
     when(sources.selectById("source-weibo-image")).thenReturn(source);
-    when(ocr.extract(any(Path.class))).thenReturn("授权微博图片中的文字");
+    when(caption.isConfigured()).thenReturn(true);
+    when(caption.describe(any(Path.class), any(String.class))).thenReturn("授权微博图片中的文字");
     when(dify.createByText(eq("dataset-1"), eq("微博 post-with-image 图片 1"), any(String.class)))
         .thenReturn(new ObjectMapper().readTree("{\"document\":{\"id\":\"weibo-image-doc\"}}"));
 
-    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, ocr, caption,
+    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, caption,
         mock(RabbitTemplate.class), WebClient.builder().exchangeFunction(exchange), new ObjectMapper(),
         uploadDirectory.toString(), 50_000_000, 10_000_000);
     service.process(Map.of("jobId", "job-weibo-image"));
 
-    ArgumentCaptor<Path> capturedImage = ArgumentCaptor.forClass(Path.class);
-    verify(ocr).extract(capturedImage.capture());
-    Assertions.assertThat(Files.exists(capturedImage.getValue())).isFalse();
+    verify(caption).describe(any(Path.class), any(String.class));
     verify(dify).createByText(eq("dataset-1"), eq("微博 post-with-image 图片 1"),
         contains("授权微博图片中的文字"));
     Assertions.assertThat(job.getStatus()).isEqualTo("INDEXING");
@@ -76,11 +72,10 @@ class KnowledgeImageIngestionTest {
   }
 
   @Test
-  void extractsImageTextBeforeCreatingDifyDocument() throws Exception {
+  void describesImageWithDifyBeforeCreatingDocument() throws Exception {
     KnowledgeIngestionJobMapper jobs = mock(KnowledgeIngestionJobMapper.class);
     KnowledgeSourceMapper sources = mock(KnowledgeSourceMapper.class);
     DifyKnowledgeClient dify = mock(DifyKnowledgeClient.class);
-    ImageOcrClient ocr = mock(ImageOcrClient.class);
     DifyImageCaptionClient caption = mock(DifyImageCaptionClient.class);
     KnowledgeIngestionJob job = new KnowledgeIngestionJob();
     job.setId("job-1");
@@ -95,20 +90,16 @@ class KnowledgeImageIngestionTest {
     when(jobs.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
     when(jobs.selectById("job-1")).thenReturn(job);
     when(sources.selectById("source-1")).thenReturn(source);
-    when(ocr.extract(image)).thenReturn("林俊杰《江南》发行日期：2004-06-04");
     when(caption.isConfigured()).thenReturn(true);
     when(caption.describe(image, "jjlin-jiangnan.png")).thenReturn("专辑资料截图，显示歌曲《江南》及发行日期");
     when(dify.createByText(eq("dataset-1"), eq("jjlin-jiangnan.png"), any(String.class)))
         .thenReturn(new ObjectMapper().readTree("{\"document\":{\"id\":\"doc-1\"},\"batch\":\"batch-1\"}"));
 
-    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, ocr, caption,
+    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, caption,
         mock(RabbitTemplate.class), WebClient.builder(), new ObjectMapper(), uploadDirectory.toString(),
         50_000_000, 10_000_000);
     service.process(Map.of("jobId", "job-1"));
 
-    verify(ocr).extract(image);
-    verify(dify).createByText(eq("dataset-1"), eq("jjlin-jiangnan.png"),
-        contains("林俊杰《江南》发行日期：2004-06-04"));
     verify(dify).createByText(eq("dataset-1"), eq("jjlin-jiangnan.png"),
         contains("专辑资料截图，显示歌曲《江南》及发行日期"));
     verify(dify, never()).createByFile(eq("dataset-1"), any(Path.class), eq("jjlin-jiangnan.png"));
@@ -121,11 +112,10 @@ class KnowledgeImageIngestionTest {
   }
 
   @Test
-  void indexesPureImageUsingDifyVisionWhenOcrHasNoText() throws Exception {
+  void indexesImageUsingDifyVision() throws Exception {
     KnowledgeIngestionJobMapper jobs = mock(KnowledgeIngestionJobMapper.class);
     KnowledgeSourceMapper sources = mock(KnowledgeSourceMapper.class);
     DifyKnowledgeClient dify = mock(DifyKnowledgeClient.class);
-    ImageOcrClient ocr = mock(ImageOcrClient.class);
     DifyImageCaptionClient caption = mock(DifyImageCaptionClient.class);
     KnowledgeIngestionJob job = new KnowledgeIngestionJob();
     job.setId("job-2");
@@ -139,13 +129,12 @@ class KnowledgeImageIngestionTest {
     when(jobs.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
     when(jobs.selectById("job-2")).thenReturn(job);
     when(sources.selectById("source-2")).thenReturn(new KnowledgeSource());
-    when(ocr.extract(image)).thenReturn("");
     when(caption.isConfigured()).thenReturn(true);
     when(caption.describe(image, "jjlin-stage-photo.webp")).thenReturn("一名身穿银蓝色战衣的英雄站在蓝天下");
     when(dify.createByText(eq("dataset-1"), eq("jjlin-stage-photo.webp"), any(String.class)))
         .thenReturn(new ObjectMapper().readTree("{\"document\":{\"id\":\"doc-2\"},\"batch\":\"batch-2\"}"));
 
-    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, ocr, caption,
+    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, caption,
         mock(RabbitTemplate.class), WebClient.builder(), new ObjectMapper(), uploadDirectory.toString(),
         50_000_000, 10_000_000);
     service.process(Map.of("jobId", "job-2"));
@@ -158,11 +147,10 @@ class KnowledgeImageIngestionTest {
   }
 
   @Test
-  void fallsBackToOcrTextWhenDifyVisionIsUnavailable() throws Exception {
+  void marksImageJobFailedWhenDifyVisionIsUnavailable() throws Exception {
     KnowledgeIngestionJobMapper jobs = mock(KnowledgeIngestionJobMapper.class);
     KnowledgeSourceMapper sources = mock(KnowledgeSourceMapper.class);
     DifyKnowledgeClient dify = mock(DifyKnowledgeClient.class);
-    ImageOcrClient ocr = mock(ImageOcrClient.class);
     DifyImageCaptionClient caption = mock(DifyImageCaptionClient.class);
     KnowledgeIngestionJob job = new KnowledgeIngestionJob();
     job.setId("job-3");
@@ -176,18 +164,18 @@ class KnowledgeImageIngestionTest {
     when(jobs.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
     when(jobs.selectById("job-3")).thenReturn(job);
     when(sources.selectById("source-3")).thenReturn(new KnowledgeSource());
-    when(ocr.extract(image)).thenReturn("歌词截图：不懂爱恨情仇煎熬的我们");
     when(caption.isConfigured()).thenReturn(true);
-    doThrow(new IllegalStateException("Dify unavailable")).when(caption).describe(image, "jjlin-lyrics.png");
-    when(dify.createByText(eq("dataset-1"), eq("jjlin-lyrics.png"), any(String.class)))
-        .thenReturn(new ObjectMapper().readTree("{\"document\":{\"id\":\"doc-3\"},\"batch\":\"batch-3\"}"));
+    org.mockito.Mockito.doThrow(new IllegalStateException("Dify unavailable"))
+        .when(caption).describe(image, "jjlin-lyrics.png");
+    when(sources.selectById("source-3")).thenReturn(new KnowledgeSource());
 
-    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, ocr, caption,
+    KnowledgeIngestionService service = new KnowledgeIngestionService(jobs, sources, dify, caption,
         mock(RabbitTemplate.class), WebClient.builder(), new ObjectMapper(), uploadDirectory.toString(),
         50_000_000, 10_000_000);
-    service.process(Map.of("jobId", "job-3"));
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+        () -> service.process(Map.of("jobId", "job-3")));
 
-    verify(dify).createByText(eq("dataset-1"), eq("jjlin-lyrics.png"), contains("歌词截图：不懂爱恨情仇煎熬的我们"));
-    org.junit.jupiter.api.Assertions.assertEquals("INDEXING", job.getStatus());
+    verify(dify, never()).createByText(eq("dataset-1"), eq("jjlin-lyrics.png"), any(String.class));
+    org.junit.jupiter.api.Assertions.assertEquals("FAILED", job.getStatus());
   }
 }

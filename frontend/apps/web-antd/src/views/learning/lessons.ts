@@ -10,6 +10,8 @@ export interface BackendLesson {
   extraCode?: string;
   frontendTitle?: string;
   frontendCode?: string;
+  designRationale?: { decision: string; reason: string; tradeoff: string }[];
+  alternatives?: { option: string; advantage: string; downside: string; whenToUse: string }[];
   showRbacFlow?: boolean;
   interviewQuestions?: { question: string; answer: string }[];
   interviewSummary?: string;
@@ -86,11 +88,11 @@ const tutorialInterviewQuestions: Record<string, { question: string; answer: str
     { question: 'Redis 内存淘汰策略和过期时间有什么关系？', answer: '过期时间决定数据何时失效，淘汰策略在达到 maxmemory 时决定移除哪些键。volatile 策略只从设置 TTL 的键中淘汰，allkeys 策略可从所有键中淘汰；LRU/LFU 是近似策略。业务要监控内存、淘汰数和命中率，并避免把需要永久保留的数据与可淘汰缓存混放而不设策略。' },
   ],
   seckill: [
-    { question: '高并发秒杀为什么不能只靠数据库库存判断？', answer: '大量并发请求同时读取同一库存后再扣减，会发生超卖；即使用行锁也会把请求串行化，数据库成为热点瓶颈。常见方案用 Redis Lua 原子校验库存和用户资格，先限流削峰，再由持久消息异步让数据库完成最终成交。数据库仍要条件扣减并以影响行数判断，不能把 Redis 预扣视为最终订单成功。' },
-    { question: '如何保证秒杀不超卖？', answer: 'Redis Lua 在单次原子脚本中检查库存大于零、检查用户是否已参与、扣减可用库存并记录请求；随后消息消费者在 MySQL 事务中使用 stock > 0 的条件更新，只有影响一行才确认订单成功。DB 更新失败则回滚订单状态，失败请求进入补偿流程释放 Redis 预占。两层校验分别控制入口并发和最终账本，避免只信任任一侧。' },
+    { question: '高并发秒杀为什么需要 Redis 闸门和消息队列？', answer: '大量库存写同时到达会争抢 MySQL 连接池和热点行。RabbitMQ 持久队列承担突发流量缓冲，Redis Lua Sorted Set 闸门以有租约的令牌限制集群内同时运行的库存事务数；消费者拿到令牌后才处理数据库事务。闸门控制并发而不是商品库存，权威库存仍由 MySQL 条件更新和行锁保证。' },
+    { question: '如何保证多商品订单不超卖？', answer: '库存消费者在一个 MySQL 本地事务中按 productId 固定顺序锁定所有库存行、先检查全部可售数，再做条件预留并插入 reservation 记录；任何 SKU 不足时整单不改库存。Redis 闸门只保护并发，不能替代 MySQL 事务。' },
     { question: '用户重复点击或网络重试如何避免重复下单？', answer: '为每次业务请求生成幂等键或用活动 ID + 用户 ID 建立数据库唯一约束。Redis 可先做快速一人一单拦截，但数据库唯一索引必须作为持久兜底；消费者通过订单状态 CAS 或 eventId 去重，防止 MQ 重投造成重复处理。重复请求应返回原有订单状态，而不是再扣一次库存。' },
-    { question: 'Redis 预扣成功但消息或数据库失败怎么办？', answer: '需要把预占视为临时状态，记录订单/预占生命周期并在失败、超时或死信时执行幂等补偿。补库存脚本要防止重复回补和误加库存，常用订单状态和补偿事件 ID 做去重。还需有定时扫描 PENDING 超时订单、与 MySQL 库存对账和人工告警，不能只依赖消费者一次异常回调。' },
-    { question: '秒杀系统如何削峰和保护下游？', answer: '入口使用活动校验、验证码/排队令牌、用户/IP 限流和 Redis 原子资格检查，快速拒绝无效流量；通过有界消息队列缓冲合法请求，消费者并发度由 MySQL 容量决定。队列深度、消费延迟、拒绝率和 DB 连接池需监控；队列满时要明确拒绝或排队，不能无限堆积造成内存耗尽。' },
+    { question: 'Outbox 发布或库存消费失败怎么办？', answer: '业务行和 Outbox 同事务提交，Relay 会重试直到 Publisher Confirm；Confirm 与标记已发布之间崩溃可能重复，所以消费端使用 eventId 去重。库存消费者失败先有限退避重试，之后进 DLQ 并告警；修复后按原 eventId 重放。Redis 闸门使用带过期时间的租约，进程退出后过期令牌自动清理，不改变库存账本。' },
+    { question: '秒杀系统如何削峰并保护下游？', answer: 'RabbitMQ 持久队列缓冲请求，消费线程池并发和 Redis Lua 跨实例令牌上限控制库存写入速度；队列深度、最老消息年龄、Outbox 积压、Redis 可用性、DB 连接池和 DLQ 都要监控。超出可承载容量时需通过队列容量策略和网关限流明确拒绝，不能无限堆积。' },
   ],
   mq: [
     { question: 'RabbitMQ 如何尽量避免消息丢失？', answer: '生产端使用持久化交换机/队列和持久消息，并启用 Publisher Confirm 检测 Broker 是否确认接收；路由失败用 Return 或 mandatory 处理。消费者关闭自动确认，业务处理和本地事务成功后再 ACK；异常时按策略重试或拒绝进入 DLQ。端到端可靠性还需业务 outbox、监控和对账，不能仅凭消息持久化就宣称绝不丢失。' },
@@ -218,7 +220,7 @@ export const backendLessons: Record<string, BackendLesson> = {
     summary: 'Gateway 作为统一 HTTP 入口，根据路径把流量转发到注册中心中的服务，并集中处理跨服务的过滤逻辑。',
     steps: ['网关模块使用 spring-cloud-starter-gateway 与 Nacos Discovery 依赖。', '路由通过 lb://服务名 使用 Nacos 注册发现；本地容器网络也要能访问注册中心。', '认证、请求 ID、限流等放在 GlobalFilter；业务校验仍应由后端服务负责。'],
     configTitle: 'application.yml：按服务名配置路由',
-    config: `server:\n  port: 8081\nspring:\n  cloud:\n    gateway:\n      server:\n        webflux:\n          routes:\n            - id: account-service\n              uri: lb://account-service\n              predicates:\n                - Path=/api/auth/**,/api/user/**,/api/users/**,/api/menu/**,/api/menus/**,/api/admin/rbac/**,/uploads/**\n            - id: form-service\n              uri: lb://form-service\n              predicates:\n                - Path=/api/forms/**,/api/seckill/**`,
+    config: `server:\n  port: 8081\nspring:\n  cloud:\n    gateway:\n      server:\n        webflux:\n          routes:\n            - id: account-service\n              uri: lb://account-service\n              predicates:\n                - Path=/api/auth/**,/api/user/**,/api/users/**,/api/menu/**,/api/menus/**,/api/admin/rbac/**,/uploads/**\n            - id: form-service\n              uri: lb://form-service\n              predicates:\n                - Path=/api/forms/**\n            - id: product-service\n              uri: lb://product-service\n              predicates:\n                - Path=/api/store/products/**\n            - id: cart-service\n              uri: lb://cart-service\n              predicates:\n                - Path=/api/store/cart/**\n            - id: order-service\n              uri: lb://order-service\n              predicates:\n                - Path=/api/store/orders/**\n            - id: payment-service\n              uri: lb://payment-service\n              predicates:\n                - Path=/api/store/payments/**\n            - id: inventory-service\n              uri: lb://inventory-service\n              predicates:\n                - Path=/api/store/inventory/**`,
     codeTitle: 'TraceIdFilter.java：给请求补充追踪 ID',
     code: `@Component\nclass TraceIdFilter implements GlobalFilter, Ordered {\n  @Override\n  public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {\n    String traceId = UUID.randomUUID().toString();\n    ServerWebExchange forwarded = exchange.mutate()\n      .request(exchange.getRequest().mutate()\n        .header("X-Trace-Id", traceId).build()).build();\n    return chain.filter(forwarded);\n  }\n  @Override public int getOrder() { return -1; }\n}`,
     notes: ['Gateway 基于 WebFlux，避免在过滤器中使用阻塞式 JDBC。', 'Cookie、Authorization 等敏感头需要明确转发策略，不要把所有请求头无差别记录到日志。'],
@@ -231,7 +233,7 @@ export const backendLessons: Record<string, BackendLesson> = {
     configTitle: 'application.yml：设置客户端超时',
     config: `spring:\n  cloud:\n    openfeign:\n      client:\n        config:\n          account-service:\n            connect-timeout: 3000\n            read-timeout: 3000\n            logger-level: basic`,
     codeTitle: '启动类与 Feign Client',
-    code: `@SpringBootApplication\n@EnableFeignClients\nclass FormServiceApplication { }\n\n@FeignClient(name = "account-service")\ninterface AccountRbacClient {\n  @GetMapping("/internal/rbac/authorities")\n  List<String> authorities(\n      @RequestParam("username") String username,\n      @RequestHeader("X-Internal-Token") String internalToken);\n}\n\n// JwtAuthFilter 验签后调用客户端，加载实时角色和权限。`,
+    code: `@SpringBootApplication\n@EnableFeignClients\nclass FormServiceApplication { }\n\n@FeignClient(name = "account-service")\ninterface AccountRbacClient {\n  @GetMapping("/internal/rbac/authorities")\n  List<String> authorities(\n      @RequestParam("username") String username,\n      @RequestHeader("X-Internal-Token") String internalToken,\n      @RequestHeader("X-Auth-Token-Fingerprint") String tokenFingerprint);\n}\n\n// JwtAuthFilter 验签后调用客户端，加载实时角色和权限。`,
     notes: ['跨服务传递 trace ID、登录身份等上下文时使用明确的请求头策略。', '共享 DTO 可放入小型 API 契约模块；不要把所有服务代码和数据库实体都抽成一个大 common 模块。'],
   },
   mysql: {
@@ -272,18 +274,30 @@ return MybatisPageHelper.<DemoForm>select(
     config: `spring:\n  data:\n    redis:\n      host: \${REDIS_HOST:localhost}\n      port: \${REDIS_PORT:6379}\n      password: \${REDIS_PASSWORD:}\n      timeout: 2s\n\n# redis.conf 常见持久化配置\nappendonly yes\nappendfsync everysec`,
     codeTitle: 'StringRedisTemplate 缓存示例',
     code: `@Service\nclass ProductCache {\n  private final StringRedisTemplate redis;\n  ProductCache(StringRedisTemplate redis) { this.redis = redis; }\n\n  void cacheName(long id, String name) {\n    redis.opsForValue().set("product:" + id, name, Duration.ofMinutes(10));\n  }\n\n  String findName(long id) {\n    return redis.opsForValue().get("product:" + id);\n  }\n}`,
-    notes: ['Compose 启动 redis、一个 replica 和三个 Sentinel；form-service 在 Compose profile 下用 Sentinel 自动发现主节点。', '本机 IDEA 默认仍连 localhost:6379；主从复制是异步的，故障切换期间需考虑少量已确认写入丢失的风险。', '本地验证可执行 docker exec spring-learning-redis-sentinel-1 redis-cli -p 26379 SENTINEL get-master-addr-by-name seckill-master。'],
+    notes: ['Compose 启动 redis、一个 replica 和三个 Sentinel；inventory-service 在 Compose profile 下通过 Sentinel 自动发现主节点。', '本机 IDEA 默认仍连 localhost:6379；主从复制是异步的，故障切换期间需考虑少量已确认写入丢失的风险。', '本地验证可执行 docker exec spring-learning-redis-sentinel-1 redis-cli -p 26379 SENTINEL get-master-addr-by-name seckill-master。', '电商库存的权威数量保存在 inventory-service 的 MySQL；Redis 仅做跨实例有界并发闸门，不将库存真值存在 Redis。'],
   },
   seckill: {
-    title: 'Redis 高并发秒杀示例',
+    title: 'Redis 高并发秒杀与电商全链路',
     interviewQuestions: tutorialInterviewQuestions.seckill,
-    summary: '可直接点击下方按钮真实下单：Redis Lua 原子预占库存，MySQL 记录订单，RabbitMQ 异步处理；失败订单通过死信队列释放预占库存。',
-    steps: ['Compose 中 Redis 主从与 Sentinel 提供主节点自动发现；IDEA 默认连接本机 Redis，也可选择 sentinel-local。', '活动 1001 的 MySQL seckill_activity 是最终库存账本，初始 100 件；Redis 保存可用库存视图并且不覆盖已有预占。', 'Controller 从 Authentication 读取用户名，Lua 原子检查库存与一人一单并预占 Redis 可用库存。', '服务先写入 PENDING 订单，再以 RabbitMQ publisher confirm 确认消息进入持久化队列。', '消费者使用状态 CAS 防重复消费，再在同一 MySQL 事务内执行“活动库存减一 + 订单改 SUCCEEDED”；条件更新确保最终库存不会小于 0。', '如果 MySQL 已无库存，订单改 FAILED 且数据库不扣库存；消费重试耗尽进入死信后，幂等 Lua 释放 Redis 预占。'],
-    configTitle: 'Compose 与 Spring Boot Redis 配置',
-    config: `# application.yml：IDEA 默认使用 localhost:6379 单机 Redis\nspring:\n  data:\n    redis:\n      host: \${REDIS_HOST:localhost}\n      port: \${REDIS_PORT:6379}\n\n# IDEA Run Configuration → Active profiles 填 sentinel-local\n# application-sentinel-local.yml：\nspring.data.redis.sentinel:\n  master: seckill-master\n  nodes: localhost:26379, localhost:26380, localhost:26381\n\n# Docker Compose 内部 profile 使用容器 DNS 名 sentinel`,
-    codeTitle: '临时预占与最终库存事务',
-    code: `// Redis Lua：高并发下先预占可用库存\nredis.call('DECR', stockKey)\nredis.call('SADD', buyersKey, username)\n\n// MySQL 先记录 PENDING，RabbitMQ 持久化消息\nmapper.insert(order)\nrabbit.convertAndSend(EXCHANGE, ROUTING_KEY, event, correlationData)\n\n// SeckillOrderProcessor.confirmOrder 使用 @Transactional\nUPDATE seckill_order SET status='PROCESSING'\n WHERE id=? AND status='PENDING'; -- CAS 抢占消费权\nUPDATE seckill_activity SET stock=stock-1\n WHERE id=? AND stock>0; -- 影响行数为 1 才表示有库存\nUPDATE seckill_order SET status='SUCCEEDED'\n WHERE id=? AND status='PROCESSING';\n// 三条 SQL 同一事务，任一步异常都会回滚\n\n// DB 库存不足或死信：订单 FAILED，Redis Lua 幂等回补`,
-    notes: ['Redis 可用库存是并发保护用的预占视图；MySQL seckill_activity.stock 是最终成交库存。MQ 消费将数据库扣库存和订单改成功放进同一事务，事务没提交就没有最终扣减。', 'Redis、MySQL、RabbitMQ 不能组成单一原子事务。示例用 Publisher Confirm、订单状态 CAS、重试、死信和 Redis 补偿实现最终一致；生产还要 Outbox、死信告警和库存对账。', '实现位置包括 SeckillController、SeckillServiceImpl、SeckillOrderProcessor、SeckillOrderConsumer、SeckillActivityMapper、RabbitMqConfig 和 Redis Lua。'],
+    summary: '这里是一套可交互的商品到支付业务闭环。高并发订单经 RabbitMQ 削峰；Redis Lua 限制集群内同时争抢库存数据库的消费者数量，MySQL 库存事务仍是最终事实；所有跨服务消息都从本地事务 Outbox 发布。',
+    steps: ['先启动 MySQL、Nacos、Redis、RabbitMQ，再在 IDEA 运行 gateway、account、product、inventory、cart、order、payment 服务。', '在 HexHub 执行 backend/db/commerce-databases.sql 创建五个服务数据库；各服务启动时只初始化自己的 schema.sql。', '商品服务返回上架商品和价格，购物车仅保存 productId、quantity；客户端传来的价格不会用于结算。', '确认订单时 order-service 通过 OpenFeign 读取购物车和商品报价，再以一个本地事务取得用户唯一活动结算锁，并写入订单、商品/购物车行快照、状态历史和 inventory.reserve Outbox。', 'Outbox Relay 发布持久消息并等待 Publisher Confirm；RabbitMQ 是削峰缓冲，消费失败重试 5 次后进入对应 DLQ。', 'inventory-service 先执行 Redis Lua 分布式并发闸门，跨实例限制同时运行的库存事务；再按 productId 排序锁 MySQL 库存行、校验全部 SKU 并一次性预留。Redis 闸门保护数据库并发，不是库存账本。', '库存结果由库存 Outbox 发布；订单收到成功结果后进入 PENDING_PAYMENT，并通过 cart.clear.v2 只删除结算时未修改的购物车行；库存失败则终止订单且库存不变。', '用户付款时订单服务用 CAS 进入 PAYMENT_PROCESSING，并在同一事务写 payment.requested Outbox；支付消费者在支付库事务中扣买家、入商户、写借贷分录和支付结果 Outbox。', '订单收到支付成功事件后进入 PAID 并 Outbox 通知库存确认销售；超时任务只 CAS 取消仍处于 PENDING_PAYMENT 的订单，再 Outbox 释放库存。'],
+    designRationale: [
+      { decision: 'Redis Lua 闸门限制全体库存消费者并发', reason: 'Sorted Set + Lua 原子发放带租约的处理令牌，多实例共享并发上限；RabbitMQ 中剩余消息继续排队，保护 MySQL 连接池和热点库存行。', tradeoff: '它限制同时执行数，不是可售库存，也不能取代 SQL 行锁；Redis 不可用时库存消费者 fail-closed，重试耗尽进入 DLQ 并告警。' },
+      { decision: 'MySQL 分别维护库存和资金账本', reason: '库存条件更新、预留记录与消费去重在库存库事务中提交；支付库事务同时更新买家与商户余额、双分录和支付 Outbox。', tradeoff: '跨库没有 ACID，流程通过订单状态、Outbox、幂等消费、对账和补偿收敛；异步步骤需要向用户显示处理中。' },
+      { decision: '业务变更和待发命令同事务写 Outbox', reason: '订单创建与 inventory.reserve、PAYMENT_PROCESSING 与 payment.requested 分别同事务提交，Relay 重启后仍可发布待发送事件。', tradeoff: 'broker Confirm 后、标记 PUBLISHED 前崩溃会造成重复投递，消费者必须按 eventId/幂等键去重；还要监控积压并处理 DLQ。' },
+      { decision: '由订单状态 CAS 决定支付与超时谁先成功', reason: '支付开始和超时取消都条件更新 PENDING_PAYMENT，只有一个会成功；支付成功后才确认库存，取消后通过 Outbox 释放库存。', tradeoff: 'PAYMENT_PROCESSING 不会被超时任务强行取消；毒消息进入 DLQ 后需告警、人工核对并安全重放。' },
+    ],
+    alternatives: [
+      { option: 'MySQL 条件更新 + 同步返回', advantage: '结构简单、一个数据库事务即可保证库存与订单一致，适合普通流量或库存热点不明显的业务。', downside: '高并发请求都落到数据库热行，连接池、锁等待和响应延迟会迅速上升。', whenToUse: '低到中等流量、强同步反馈、优先简单可靠时；先用压测确认数据库余量。' },
+      { option: 'Redis Lua 预占 + 同步写 MySQL', advantage: '入口限量和原子预占挡掉大量无效请求，方案比异步订单链路简单。', downside: '合法请求仍在 HTTP 请求线程里等待数据库；数据库写入仍会形成尖峰，进程故障后的预占恢复要有记录。', whenToUse: '流量有热点但数据库还能承受同步成交量，且业务希望立即拿到最终结果时。' },
+      { option: 'Redis Lua 并发闸门 + Outbox + MQ + MySQL 预留（本例）', advantage: 'Outbox 消除跨 DB/MQ 双写窗口，消息队列削峰，Redis 限制跨实例库存事务并发，SQL 条件锁保证库存。', downside: '订单状态异步；需要监控 Outbox、队列、租约、死信和数据对账。', whenToUse: '业务接受处理中状态，并且希望隔离秒杀流量与库存数据库写入能力时。' },
+      { option: '单靠分布式锁串行扣库存', advantage: '容易理解，少量竞争时可以保护一段临界区。', downside: '锁会把请求串行化；租约过期、进程暂停和重入还要处理，锁本身不能让 Redis、MySQL、MQ 跨系统原子提交。', whenToUse: '小范围互斥操作且确实需要跨实例锁时；库存扣减优先用原子条件更新/Lua，而非把锁当作一致性方案。' },
+    ],
+    configTitle: 'IDEA 微服务、Redis、RabbitMQ 与独立数据库配置',
+    config: `# IDEA 服务默认端口与专属数据库 schema\nproduct-service   8087 → learning_product\ninventory-service 8089 → learning_inventory\ncart-service      8088 → learning_cart\norder-service     8090 → learning_order\npayment-service   8091 → learning_payment\n\n# IDEA 本机依赖\nREDIS_HOST=localhost\nREDIS_PORT=6379\nRABBITMQ_HOST=localhost\nRABBITMQ_PORT=5672\n\n# HexHub 执行一次 backend/db/commerce-databases.sql 创建逻辑库和本地 learning 用户权限。\n# 生产环境为每个服务设置独立数据库账号和最小权限，并从密钥管理系统注入凭据。\n# INVENTORY_REDIS_GATE_MAX_IN_FLIGHT=32 为跨实例并发上限；按连接池、锁等待和压测调整。`,
+    codeTitle: '订单 Outbox、Redis 闸门与库存事务',
+    code: `// order-service：订单与库存预留命令在一个本地事务中落库\nmapper.insert(order);\nmapper.insertOutbox(eventId, "inventory.reserve.v1", orderNo, json.writeValueAsString(command));\n\n// Relay 在 publisher confirm 成功后标记 PUBLISHED；发送前不直接触碰 RabbitTemplate。\n// inventory-service 的消费者获取 Redis Lua 并发令牌，RabbitMQ 保留排队消息。\ntry (var lease = processingGate.acquire()) {\n  inventoryService.reserve(command); // Redis 保护数据库并发，MySQL 才做最终库存判断\n}\n\n// 多 SKU 先排序锁定和校验，通过后才在同一个库存库事务里逐项预留。\nfor (Line item : sortedItems) {\n  InventoryStock stock = mapper.lockStock(item.productId());\n  if (stock == null || stock.getAvailableStock() < item.quantity()) {\n    throw new InsufficientStockException(item.productId());\n  }\n}\nfor (Line item : sortedItems) {\n  mapper.reserve(item.productId(), item.quantity());\n  mapper.insertReservation(orderNo, item.productId(), item.quantity());\n}\nmapper.insertOutbox(resultEventId, "inventory.reserved.v1", orderNo, payload);`,
+    notes: ['Redis 使用 Lua 原子发放有租约的并发令牌，过期租约会被清理；它限制同一时刻运行的库存事务，不是库存来源。Redis 不可用时库存消费者 fail-closed。', '五个电商服务各用 learning_product 等独立 schema；本地共用一个 MySQL 实例，生产部署可再拆成独立数据库集群和账号。', 'Outbox 不代表“消息只投递一次”：Confirm 与标记 PUBLISHED 之间仍可能崩溃，因此消费者必须幂等。DLQ 要告警、核对，修复后再重放。', '真实支付需要渠道适配、回调验签、金额和商户单校验、重复回调保护、退款冲正和渠道对账；本地演示钱包不收真实款项。'],
   },
   mq: {
     title: '消息队列与异步处理',
@@ -292,97 +306,94 @@ return MybatisPageHelper.<DemoForm>select(
     steps: ['定义稳定的事件契约，消息中包含业务 ID 与事件版本。', '使用确认机制、重试和死信队列处理发送失败与持续失败的消息。', '消费者按业务键实现幂等；跨数据库和 MQ 使用 Outbox 等方案避免双写不一致。'],
     configTitle: 'RabbitMQ 连接配置示例',
     config: `spring:\n  rabbitmq:\n    host: \${RABBITMQ_HOST:localhost}\n    port: \${RABBITMQ_PORT:5672}\n    username: \${RABBITMQ_USERNAME:learning}\n    password: \${RABBITMQ_PASSWORD:learning_pass}\n    publisher-confirm-type: correlated\n    publisher-returns: true`,
-    codeTitle: '后端生产消息与消费消息',
-    code: `@Component\nclass OrderEvents {\n  private final RabbitTemplate rabbit;\n  OrderEvents(RabbitTemplate rabbit) { this.rabbit = rabbit; }\n\n  void publishCreated(long orderId) {\n    rabbit.convertAndSend("order.events", "order.created",\n      new OrderCreated(orderId));\n  }\n\n  @RabbitListener(queues = "order.created.queue")\n  void onCreated(OrderCreated event) {\n    // 先检查 eventId 是否已处理，再执行业务\n    notificationService.sendOnce(event.orderId());\n  }\n}`,
-    notes: ['Compose 会启动带管理页面的 RabbitMQ，地址 http://localhost:15672，账号 learning，密码 learning_pass。', '秒杀订单使用持久化队列、Publisher Confirm、消费重试、死信队列和 MySQL 状态幂等更新。'],
+    codeTitle: '业务事务写 Outbox，Relay 才负责投递',
+    code: `// 订单业务 Service（同一个本地数据库事务）\n@Transactional\npublic void createOrder(Order order, Event event) {\n  orderMapper.insert(order);\n  outboxMapper.insert(event.eventId(), event.type(), event.payload());\n}\n\n// Outbox Relay：只在 RabbitMQ Confirm 且路由成功后标记 PUBLISHED\nCorrelationData cd = new CorrelationData(event.eventId());\nrabbitTemplate.convertAndSend(EXCHANGE, event.type(), typedPayload, cd);\nConfirm confirm = cd.getFuture().get(5, TimeUnit.SECONDS);\nif (!confirm.isAck() || cd.getReturned() != null) retryOutbox(event.id());\nelse outboxMapper.markPublished(event.id());\n\n// 消费者业务幂等：业务写入和 eventId 去重在同一个消费事务\n@Transactional\n@RabbitListener(queues = QUEUE)\npublic void consume(Event event) {\n  if (inboxMapper.insertIgnore(event.eventId()) == 0) return;\n  applyBusinessChange(event);\n}`,
+    notes: ['Compose 会启动 RabbitMQ 管理页面 http://localhost:15672（本地开发账号 learning / learning_pass）。', '业务服务只写本地 Outbox；只有 Outbox Relay 调用 RabbitTemplate。发布确认、消费者 ACK、重试和 DLQ 是不同环节。', '本例消费者开启有限指数退避，最终失败进入持久 DLQ；修复后再人工核对和重放，不丢弃异常消息。'],
   },
   transactions: {
-    title: '资金交易：原子转账、幂等与最终一致性',
+    title: '订单支付：资金原子性、幂等与最终一致性',
     interviewQuestions: tutorialInterviewQuestions.transactions,
-    summary: '演示账户间转账。MySQL 主账、双边余额、借贷流水和 Outbox 同一事务提交；RabbitMQ 至少一次投递，消费者以 eventId 去重并按账户版本更新异步余额投影。',
-    steps: [
-      '先理解“主账”和“投影”：wallet_account 是资金主账；wallet_balance_projection 是供读场景使用的异步视图。交易成功只代表主账事务已提交，投影短暂落后时前端应显示“同步中”，不能误报主账失败。',
-      'POST /api/transactions/transfers 必须带 Idempotency-Key。数据库唯一索引处理并发重复请求；后端还会对规范化请求内容做 SHA-256，阻止同一个 key 被改成另一笔交易。',
-      'Service 按账户号排序 SELECT ... FOR UPDATE，避免两笔反向转账以不同顺序加锁造成死锁；余额用 DECIMAL/BigDecimal。',
-      '先执行 UPDATE ... WHERE balance >= amount，再更新收款账户。扣款、入账、两条借贷流水、交易成功状态和 Outbox 事件处在同一个 @Transactional 事务中；任何 SQL 异常整体回滚。',
-      '后台 Relay 只把 Outbox 发到 RabbitMQ，收到 Publisher Confirm 才记为 PUBLISHED。进程崩溃可能导致重复投递，所以消费者依赖 wallet_processed_event 唯一 eventId 防重。',
-      '消费者把余额快照写入投影，并比较单调递增的 version 防止旧消息覆盖新余额。对账时比较主账 version 与投影 version；Outbox 保留失败记录并重试。消费失败重试耗尽后进入 learning.wallet.projection.dead，需告警并人工核对/重放。',
+    summary: '结合秒杀电商完整流程，讲订单与支付服务如何通过状态机和 Outbox 协作。支付服务本地事务原子扣买家、入商户、写复式分录和结果事件，订单服务收到事件后确认订单与库存。',
+    designRationale: [
+      { decision: '订单和支付服务各自只提交本地事务', reason: '订单服务先原子写 PAYMENT_PROCESSING 状态与 payment.requested Outbox；支付服务再原子写付款单、借方扣款、商户贷方、两条账本分录和 payment result Outbox。', tradeoff: '这不是跨库同步提交，订单状态会短暂处理中；客户端必须按业务单查询状态，不能把“支付命令已受理”当作支付成功。' },
+      { decision: '按固定顺序锁定钱包账户，使用条件扣款', reason: '付款始终按账户号排序加锁，并通过 balance >= amount 条件更新做最终防透支保护；扣款和商户入账在同一支付库事务中。', tradeoff: '单个商户账户可能成为热点；交易事务必须短，不可在持有数据库行锁时调用外部支付网络。' },
+      { decision: '支付幂等键有数据库唯一约束并绑定请求摘要', reason: '超时后客户端用同一 key 重试会返回同一支付结果；把 key 改用于不同订单则拒绝。订单服务也唯一约束一个用户使用的支付 key，阻止并发把同一 key 绑定到两张订单。', tradeoff: '幂等记录必须保留到重试窗口及对账窗口之后；一个业务动作重试期间调用方必须复用原 key。' },
+      { decision: 'Outbox + 至少一次投递 + 消费去重', reason: '订单、支付、库存状态变更各自和待发事件同事务提交。发布成功但更新 outbox 前进程崩溃时可能重复发送，消费方用 eventId、订单状态 CAS 和业务唯一键去重。', tradeoff: '必须运营 outbox 积压、重试、DLQ、人工重放与跨服务对账；不能宣称 exactly-once。' },
     ],
-    configTitle: '首次运行先初始化演示表',
-    config: `-- account-service 的 spring.sql.init.mode=always 会在服务启动时执行 schema.sql。
--- 如果只使用 HexHub，可手动执行该文件中的 wallet_* 建表与初始化语句：
--- backend/account-service/src/main/resources/schema.sql
--- CREATE TABLE IF NOT EXISTS 与 INSERT IGNORE 可重复执行
+    alternatives: [
+      { option: '支付库单事务完成扣款与复式入账（本例）', advantage: '资金侧边界清晰；买家扣款、商户入账、复式流水和支付结果事件原子提交。', downside: '订单库无法参加同一个本地事务；需要 Outbox、状态机、幂等和对账来收敛全流程。', whenToUse: '支付和订单分服务时，先让支付服务守住自己的资金账本不变量。' },
+      { option: '复式分录是账本事实，余额是事务内维护的快照', advantage: '不可变借贷分录便于审计、冲正和重算；账户余额快照让普通查询不必每次汇总全部流水。', downside: '分录借贷平衡、币种精度、业务状态和余额快照必须在同一事务维护，并持续做账务对账；账户行依然可能成为热点。', whenToUse: '真实资金账务优先采用复式记账模型；本例用 payment_wallet_account.balance 作为演示主账余额，并在同事务写两条分录，不是银行核心系统。' },
+      { option: 'XA / 两阶段提交跨库事务', advantage: '协调多个支持 XA 的资源提交或回滚，业务代码看起来接近全局原子事务。', downside: '协调器和参与者耦合，故障时可能长时间占锁/阻塞，吞吐和可用性受参与者中最慢者影响；外部支付 API 通常不参与 XA。', whenToUse: '参与方少、基础设施明确支持且强一致收益大于阻塞成本的内部系统；需要压测和故障演练。' },
+      { option: 'Saga + 补偿交易', advantage: '适合跨服务、长流程和异步步骤，不需要长时间持有全局数据库锁。', downside: '中间状态会对外可见，补偿不是数据库回滚；资金冲正必须新增反向流水、保留审计，不能删除原交易。', whenToUse: '账户、风控、清结算等必须分属服务/数据库时；为每一步定义状态机、超时、补偿和人工异常处理。' },
+      { option: '更新主账后直接发送 MQ（无 Outbox）', advantage: '实现代码少、消息延迟低。', downside: '数据库提交后进程崩溃会漏消息；先发消息再提交则可能消费到不存在的交易，是典型双写窗口。', whenToUse: '仅限可丢失的非关键通知；影响余额、对账或审计的事件应使用 Outbox 或等价可靠发布机制。' },
+      { option: 'Redis 余额 + 分布式锁', advantage: '读写延迟低，适合可重建的缓存或额度预检查。', downside: 'Redis 故障转移、持久化和锁租约都不能替代借贷分录及数据库审计；缓存与 MySQL 双写仍可能不一致。', whenToUse: '用于缓存、限流或提前拒绝，不作为资金账本；最终扣款回到权威账户存储。' },
+    ],
+    steps: [
+      '用户点击付款后，payment-service 先向 order-service 发起 begin-payment。订单服务使用 CAS 把 PENDING_PAYMENT 改为 PAYMENT_PROCESSING，并在同一事务写 payment.requested Outbox。HTTP 返回处理中，不提前声称支付成功。',
+      'Order Outbox Relay 发送持久消息并等待 Publisher Confirm；Relay 崩溃后会重复发布，支付消费者必须支持重复消费。',
+      'payment-service 先按 username + Idempotency-Key 查支付记录，再读取订单支付上下文并校验当前支付 key。相同 key 重试不重复扣款，同 key 换订单返回冲突。',
+      '支付库 @Transactional 事务插入支付单、按固定顺序锁买家和商户账户、条件扣款、商户入账、插入借方/贷方两条不可变分录，并写支付结果 Outbox。余额不足时不扣款，支付状态 REJECTED。',
+      '支付结果 Relay 再发布 payment.succeeded/failed。订单服务以 eventId 去重；成功转 PAID 并发库存 commit，失败且未超时则回到 PENDING_PAYMENT，超时则取消并发库存 release。',
+      '超时任务只扫描 PENDING_PAYMENT，并和 begin-payment 使用数据库条件更新竞争。PAYMENT_PROCESSING 不会被误取消；DLQ 中的异常命令必须告警、核对后重放。',
+    ],
+    configTitle: '五个服务各自使用独立逻辑数据库',
+    config: `-- HexHub 一次执行：backend/db/commerce-databases.sql
+-- 它创建 learning_product / learning_inventory / learning_cart / learning_order / learning_payment
+-- 各服务 application.yml 默认连 localhost:3306 对应 schema，启动时初始化自己的 schema.sql。
 
--- IDEA 启动：MySQL localhost:3306、RabbitMQ localhost:5672
--- Compose：服务名 mysql、rabbitmq；账户和密码沿用项目 .env
--- 演示账户：DEMO-1001 = 1000.00，DEMO-1002 = 500.00
+-- 启动本地依赖：docker compose up -d mysql nacos redis rabbitmq
+-- IDEA 启动 product-service(8087)、cart-service(8088)、inventory-service(8089)、order-service(8090)、payment-service(8091)
+-- 生产环境给每个服务配置独立 SQL 用户、数据库权限、连接池和 Secret，禁止跨 schema 查询。
 
--- 查看主账和异步投影是否追平
-SELECT account_no, balance, version FROM wallet_account;
-SELECT account_no, balance, version FROM wallet_balance_projection;`,
-    codeTitle: '核心真实代码：WalletTransactionService.transfer',
+-- 校验成功支付的账本平衡（payment_no 组内分录合计必须为 0）
+SELECT payment_no, SUM(amount) AS imbalance
+FROM payment_ledger_entry GROUP BY payment_no HAVING SUM(amount) <> 0;`,
+    codeTitle: '真实核心代码：PaymentWriteService.charge',
     code: `@Transactional
-public WalletTransferVo transfer(String key, WalletTransferRequestDto request) {
-  String from = request.fromAccount().trim();
-  String to = request.toAccount().trim();
-  BigDecimal amount = request.amount().setScale(2, RoundingMode.UNNECESSARY);
-  String hash = requestHash(from, to, amount);
-  mapper.insertIdempotencyRecord(key, hash, from, to, amount);
-  TransferRecord transfer = mapper.findTransferByKeyForUpdate(key);
-  if (!hash.equals(transfer.requestHash())) {
-    throw new ResponseStatusException(HttpStatus.CONFLICT, "幂等键已用于不同请求");
-  }
-  if (!"PROCESSING".equals(transfer.status())) return toVo(transfer, true);
+public PaymentTransaction charge(OrderContext order, String username,
+    String idempotencyKey, String requestHash) {
+  PaymentTransaction payment = insertProcessingPayment(order, username,
+      idempotencyKey, requestHash);
+  lockWalletAccountsInStableOrder(username, "merchant:learning");
 
-  String first = from.compareTo(to) < 0 ? from : to;
-  String second = from.compareTo(to) < 0 ? to : from;
-  WalletAccountVo firstLocked = mapper.lockAccount(first);
-  WalletAccountVo secondLocked = mapper.lockAccount(second);
-  if (firstLocked == null || secondLocked == null) {
-    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "演示账户不存在");
+  boolean debited = mapper.debitIfSufficient("buyer:" + username,
+      payment.getAmount()) == 1;
+  if (debited) {
+    mapper.credit("merchant:learning", payment.getAmount());
+    mapper.insertLedger(payment.getPaymentNo(), "buyer:" + username,
+        "DEBIT", payment.getAmount().negate());
+    mapper.insertLedger(payment.getPaymentNo(), "merchant:learning",
+        "CREDIT", payment.getAmount());
+    payment.setStatus("SUCCEEDED");
+  } else {
+    payment.setStatus("REJECTED"); // 没扣款，也不写不平衡的资金分录
   }
-  if (mapper.debitIfSufficient(from, amount) != 1) {
-    mapper.updateTransferStatus(transfer.id(), "REJECTED");
-    return new WalletTransferVo(transfer.id(), "REJECTED", from, to,
-      amount, false, "余额不足，未扣款");
-  }
-  mapper.credit(to, amount);
-  mapper.insertLedgerEntries(transfer.id(), from, to, amount);
-  WalletAccountVo fromSnapshot = mapper.findAccount(from);
-  WalletAccountVo toSnapshot = mapper.findAccount(to);
-  String eventId = UUID.randomUUID().toString();
-  WalletTransferEvent event = new WalletTransferEvent(eventId, transfer.id(),
-    new WalletTransferEvent.AccountSnapshot(from, fromSnapshot.balance(), fromSnapshot.version()),
-    new WalletTransferEvent.AccountSnapshot(to, toSnapshot.balance(), toSnapshot.version()));
-  mapper.insertOutbox(eventId, transfer.id(), json.writeValueAsString(event));
-  mapper.updateTransferStatus(transfer.id(), "SUCCEEDED");
-  return new WalletTransferVo(transfer.id(), "SUCCEEDED", from, to,
-    amount, false, "交易已提交"); // @Transactional 提交后响应
+  mapper.updateById(payment);
+  mapper.insertOutbox(paymentResultEvent(payment));
+  return payment; // 数据库提交后，结果 Outbox 可靠投递
 }`,
-    extraTitle: 'Outbox 消费：至少一次投递下的幂等更新',
-    extraCode: `@RabbitListener(queues = WalletEventsConfig.QUEUE,
-    containerFactory = "walletProjectionListenerFactory")
-@Transactional
-public void apply(WalletTransferEvent event) {
-  // INSERT IGNORE + event_id 主键：重复消息返回 0，不重复应用
-  if (mapper.markEventProcessed(event.eventId()) == 0) return;
-  // 使用 version 做单调更新，乱序旧消息不会回退投影余额
-  mapper.upsertProjection(event.from().accountNo(),
-      event.from().balance(), event.from().version());
-  mapper.upsertProjection(event.to().accountNo(),
-      event.to().balance(), event.to().version());
-}
+    extraTitle: '订单结果消费：状态机、库存提交与超时补偿',
+    extraCode: `@Transactional
+public void paymentResult(PaymentResult result) {
+  if (mapper.markProcessed(result.eventId()) == 0) return;
+  CommerceOrder order = mapper.findByOrderNo(result.orderNo());
+  if (!"PAYMENT_PROCESSING".equals(order.getStatus())) return;
 
-// 问题定位：
-// 1. wallet_transfer.status=SUCCEEDED：主交易事务已成功
-// 2. wallet_outbox.status=PENDING：Relay 还未收到 MQ ACK，重试投递
-// 3. outbox=PUBLISHED 但投影版本落后：检查队列、消费者和 DLQ
-// 4. 任何时候以 wallet_account 主账为准；不要用缓存当资金账本`,
+  if (result.paid()) {
+    transition(order, "PAID");
+    writeActionOutbox("inventory.commit.v1", order.getOrderNo());
+  } else if (order.getPaymentDeadline().isAfter(now())) {
+    transition(order, "PENDING_PAYMENT");
+  } else {
+    transition(order, "CANCELLED");
+    writeActionOutbox("inventory.release.v1", order.getOrderNo());
+  }
+}`,
     notes: [
-      '本例为同一 MySQL 数据源内的原子转账 + Outbox 异步投影，不是跨银行清算。多服务资金域应让账户服务拥有唯一主账，使用 Saga/Outbox、补偿、对账和人工异常队列；不能靠分布式锁或“先扣再发 MQ”保证双写原子性。',
-      '余额不足被记为 REJECTED，重复 key 返回原始拒绝结果。若重复 key 携带不同转账参数会返回 409。',
-      'Outbox 是本地事务消息模式：业务记录和待发事件先一起提交，然后可靠转发；消费端仍必须幂等。生产环境还要监控积压、最大重试、死信和人工重放。',
+      '订单、库存、支付服务分别连接自己的逻辑 schema；服务间只使用 Feign 和 RabbitMQ，不直接查询其他服务的表。',
+      '本地支付钱包仅用于演示余额一致性，不是真实支付机构。生产支付要对账单和渠道回调做验签、幂等、金额核验、退款冲正与审计。',
+      '余额不足被记录为 REJECTED，不扣买家或商户余额；订单在支付期限内恢复 PENDING_PAYMENT，可用新的幂等键发起新尝试。',
+      'Outbox 保证本地状态与待发送事件一起提交，Relay 至少一次发布；生产环境必须监控积压、有限重试、DLQ、人工重放和跨服务对账。',
     ],
   },
   'cache-defense': {
@@ -692,24 +703,43 @@ jcmd <pid> VM.native_memory summary`,
   deploy: {
     title: 'Nginx、Docker 与 Kubernetes 部署',
     interviewQuestions: tutorialInterviewQuestions.deploy,
-    summary: '本地用 Docker Compose 编排开发依赖和服务；线上可用 Nginx 做边缘代理，再由 Kubernetes 管理容器副本和滚动更新。',
-    steps: ['镜像只打包应用，密码等配置通过环境变量或 Secret 注入。', 'Kubernetes Deployment 管理副本和升级，Service 提供集群内稳定地址，ConfigMap 保存非敏感配置。', ' readinessProbe 确保应用就绪后接流量，requests/limits 控制资源使用。'],
-    configTitle: 'Nginx 反向代理示例',
-    config: `server {\n  listen 80;\n  location /api/ {\n    # 保留 /api/ 前缀，让 Gateway 根据 Path 谓词匹配路由\n    proxy_pass http://gateway:8081;\n    proxy_set_header Host $host;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    proxy_set_header X-Forwarded-Proto $scheme;\n  }\n}`,
-    codeTitle: 'Kubernetes Deployment 与 Service',
-    code: `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: account-service\nspec:\n  replicas: 2\n  selector:\n    matchLabels: { app: account-service }\n  template:\n    metadata:\n      labels: { app: account-service }\n    spec:\n      containers:\n        - name: app\n          image: learning/account-service:0.2.0\n          ports: [{ containerPort: 8082 }]\n          readinessProbe:\n            httpGet: { path: /actuator/health, port: 8082 }\n---\napiVersion: v1\nkind: Service\nmetadata: { name: account-service }\nspec:\n  selector: { app: account-service }\n  ports: [{ port: 8082, targetPort: 8082 }]`,
-    notes: ['仓库 Compose 配置用于本机一键启动当前学习环境；Kubernetes 清单展示生产部署的基础对象，还需配套 Ingress、Secret、资源配额与监控。'],
+    summary: '从 Vue 静态资源构建 Nginx 镜像，讲清镜像、容器和宿主机挂载的区别，再按“本机 Docker → 服务器/镜像仓库 → Kubernetes”逐步部署。默认配置适配你的运行方式：Docker 启前端，Spring 微服务仍由 IDEA 启动。',
+    steps: [
+      '确认前端生产 API 地址使用相对路径 /api。浏览器请求先到 Nginx，再由 Nginx 转给 Spring Cloud Gateway；这样本机、服务器和 K8s 都不必把后端地址写死进前端构建产物。',
+      '在仓库根目录执行 docker compose --env-file backend/.env --profile frontend up -d --build frontend。前端容器监听宿主机 3000 端口；默认 API_UPSTREAM=host.docker.internal:8081，适合你在 IDEA 启动 Gateway。',
+      '区分 image、container 和 mount：image 是只读模板，container 是运行实例；宿主机挂载的是目录/文件，不是把 Docker 镜像“挂载”到宿主机。开发时可把 dist 或 Nginx 配置 bind mount 进容器；生产应优先把静态文件和 Nginx 配置打进不可变镜像。',
+      '查看页面后用 docker compose --profile frontend logs -f frontend 排查 Nginx；浏览器打开 http://localhost:3000，登录和 API 请求应经 Nginx 转发到本机 IDEA Gateway:8081。',
+      '部署服务器时在本机或 CI 构建带版本号的镜像，推到 Docker Hub/GHCR/企业 Registry；服务器 docker login 后 pull 并运行。不要把源码 bind mount 到生产容器，也不要把 API Key 或密码写进镜像。',
+      'Kubernetes 中 Deployment 管副本和滚动升级，Service 给 Pod 提供稳定集群内地址，Ingress/Gateway API 暴露 HTTP 入口。frontend Nginx 通过 gateway-service:8081 访问同一命名空间内的 Gateway Service。',
+      '修改 K8s Deployment 镜像 tag 后观察 rollout status；异常时 rollout undo 回滚。部署前确保集群能拉镜像、Ingress Controller 已安装，域名 DNS 已指到入口负载均衡器。',
+    ],
+    configTitle: '实际 Nginx 配置：静态 SPA、API 反代与 SSE',
+    config: `server {\n  listen 8080; # 非 root Nginx 镜像使用高端口\n  root /usr/share/nginx/html;\n  index index.html;\n\n  location = /healthz { return 200 "ok\\n"; }\n\n  # AI 流式响应必须关闭代理缓冲\n  location /api/ai/chat/ {\n    proxy_pass http://\${API_UPSTREAM};\n    proxy_http_version 1.1;\n    proxy_set_header Connection "";\n    proxy_buffering off;\n    proxy_read_timeout 3600s;\n  }\n\n  location /api/ {\n    proxy_pass http://\${API_UPSTREAM}; # 保留 /api 前缀\n    proxy_set_header Host $host;\n    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n    proxy_set_header X-Forwarded-Proto $scheme;\n  }\n\n  location /uploads/ {\n    proxy_pass http://\${API_UPSTREAM};\n  }\n\n  location / { try_files $uri $uri/ /index.html; }\n}`,
+    codeTitle: '真实前端镜像：frontend/Dockerfile 多阶段构建',
+    code: `FROM node:22-alpine AS build\nWORKDIR /workspace\nRUN npm install --global pnpm@11.16.0\n# 真实源码教程引用仓库 backend/，构建上下文必须是仓库根目录\nCOPY frontend/ frontend/\nCOPY backend/ backend/\nWORKDIR /workspace/frontend\nRUN CI=true pnpm install --frozen-lockfile\nRUN pnpm -F @vben/web-antd build\n\n# 运行镜像只保留静态文件和 Nginx，不带 Node/pnpm/源码\nFROM nginxinc/nginx-unprivileged:stable-alpine AS runtime\nENV API_UPSTREAM=host.docker.internal:8081\nCOPY --from=build /workspace/frontend/apps/web-antd/dist /usr/share/nginx/html\nCOPY frontend/deploy/default.conf.template /etc/nginx/templates/default.conf.template\nEXPOSE 8080`,
+    extraTitle: '本机、宿主机挂载、镜像仓库与服务器运行命令',
+    extraCode: `# 1) 仓库根目录构建镜像；Dockerfile build context 是仓库根目录（教程会读取 backend/ 真实源码）\ndocker build -f frontend/Dockerfile -t learning-frontend:1.0.0 .\n\n# 2) 单独运行前端容器；IDEA 的 Gateway 在宿主机 8081\ndocker run -d --name learning-frontend -p 3000:8080 \\\n  -e API_UPSTREAM=host.docker.internal:8081 \\\n  --add-host=host.docker.internal:host-gateway \\\n  learning-frontend:1.0.0\n\n# 3) 开发时把宿主机 dist 目录只读挂载到容器（PowerShell）\ndocker run --rm -p 3000:8080 \\\n  -e API_UPSTREAM=host.docker.internal:8081 \\\n  --mount "type=bind,source=$((Resolve-Path 'frontend/apps/web-antd/dist').Path),target=/usr/share/nginx/html,readonly" \\\n  learning-frontend:1.0.0\n# 镜像本身不挂载到宿主机；挂载的是宿主机文件夹/配置。\n\n# 4) 推送镜像到仓库（替换 registry 与账号）\ndocker tag learning-frontend:1.0.0 registry.example.com/team/learning-frontend:1.0.0\ndocker login registry.example.com\ndocker push registry.example.com/team/learning-frontend:1.0.0\n\n# 5) Linux 服务器从 Registry 拉取并启动\ndocker pull registry.example.com/team/learning-frontend:1.0.0\ndocker run -d --name learning-frontend --restart unless-stopped \\\n  -p 80:8080 -e API_UPSTREAM=host.docker.internal:8081 \\\n  --add-host=host.docker.internal:host-gateway \\\n  registry.example.com/team/learning-frontend:1.0.0\n# 若 Gateway 也在同一个 Docker network，改为 API_UPSTREAM=gateway-service:8081。`,
+    frontendTitle: 'Kubernetes：Deployment + Service + Ingress',
+    frontendCode: `# 先把镜像推到集群节点可访问的 Registry，改 deploy/k8s/frontend.yaml 中 image。\ndocker buildx build --platform linux/amd64 \\\n  -f frontend/Dockerfile \\\n  -t registry.example.com/team/learning-frontend:1.0.0 \\\n  --push .\n\n# 应用清单、检查滚动发布状态\nkubectl apply -f deploy/k8s/frontend.yaml\nkubectl rollout status deployment/learning-frontend\nkubectl get pods,svc,ingress\n\n# 更新与回滚\nkubectl set image deployment/learning-frontend \\\n  frontend=registry.example.com/team/learning-frontend:1.0.1\nkubectl rollout status deployment/learning-frontend\nkubectl rollout undo deployment/learning-frontend\n\n# 私有仓库：先在相同 namespace 创建 regcred，\n# 再在 Pod template 配置 imagePullSecrets。`,
+    notes: [
+      'Compose 加了可选 frontend profile，不会随默认 Compose 启动；它默认连宿主机 IDEA Gateway。若 Gateway 也在 Compose 网络，设置 FRONTEND_API_UPSTREAM=gateway-service:8081。',
+      '镜像是可分发的应用模板，容器才是它的运行实例；bind mount 映射宿主机目录到容器路径，named volume 由 Docker 管理。Docker 官方建议生产应用代码留在镜像内，bind mount 更适合开发时共享代码或配置。',
+      '浏览器中的 /api 是相对站点的请求路径。Nginx 的 API_UPSTREAM 是运行时环境变量，因此更换服务器地址通常只需改容器配置，不需要重新打前端包。',
+      'Docker Compose 单机部署可行；多节点自愈、滚动升级和服务发现可使用 Kubernetes。Deployment 的 image 必须是所有节点能拉取的镜像地址，私有仓库需要同 Namespace 的 imagePullSecret。',
+      'Ingress 需要集群安装 Ingress Controller 才会实际转发；Kubernetes Ingress API 已冻结，新的平台也可以评估 Gateway API。TLS 证书和公网 DNS 需由服务器/集群入口配置。',
+      '此 K8s 清单只部署前端。若后端微服务仍在 IDEA 或服务器宿主机，集群 Pod 无法直接使用 host.docker.internal；要让 API_UPSTREAM 指向集群可路由的 Gateway Service 或可访问的 HTTPS 域名。',
+    ],
   },
   'ai-rag': {
     title: 'AI 对话与 RAG：上下文、异步知识导入和联网兜底',
     interviewQuestions: tutorialInterviewQuestions['ai-rag'],
     summary: 'Vue 页面经 Gateway/Nacos 调用 ai-service 与 knowledge-service；RabbitMQ 异步导入 Dify 知识库，聊天使用受限历史窗口、Dify 检索和可选 Tavily 兜底。',
-    steps: ['读 docs/ai-rag-stage-2.md 的时序图，先区分 Chat API Key、Knowledge API Key 和 Tavily Key。', '复制 .env.example 为本机 .env 并填自己的 Dify；设置 DIFY_DATASET_IDS 后聊天才会执行 Dify 数据集召回。', '已有数据库执行 backend/ai-service 与 backend/knowledge-service 的 schema.sql；理解 ai_conversation、knowledge_ingestion_job、knowledge_source 的用途。', 'IDEA 启动 KnowledgeServiceApplication 8085，再重启 Gateway 8081 读取 /api/knowledge/**；登录前端进入“功能示例 → Dify 知识库”。', '上传图片/Excel/PDF、提交公网网页，查看 QUEUED→PROCESSING→INDEXING→SUCCEEDED 状态；图片 OCR 能力取决于 Dify parser/多模态模型。', '微博仅导入有授权的正文/API；配置 WEIBO_API_URL、WEIBO_ACCESS_TOKEN、WEIBO_DATASET_ID 后验证近月同步、postId 去重与 90 天过期清理。', '打开 AI 对话编辑问题并切分支；每轮只注入最近 AI_CONTEXT_MAX_MESSAGES 条和 AI_CONTEXT_MAX_CHARS 字符，知识库低分时才查 Tavily。'],
+    steps: ['读 docs/ai-rag-stage-2.md 的时序图，先区分 Chat API Key、Knowledge API Key 和 Tavily Key。', '复制 .env.example 为本机 .env 并填自己的 Dify；设置 DIFY_DATASET_IDS 后聊天才会执行 Dify 数据集召回。', '已有数据库执行 backend/ai-service 与 backend/knowledge-service 的 schema.sql；理解 ai_conversation、knowledge_ingestion_job、knowledge_source 的用途。', 'IDEA 启动 KnowledgeServiceApplication 8085，再重启 Gateway 8081 读取 /api/knowledge/**；登录前端进入“功能示例 → Dify 知识库”。', '上传图片/Excel/PDF、提交公网网页，查看 QUEUED→PROCESSING→INDEXING→SUCCEEDED 状态；图片由已发布的 Dify 视觉 Chatflow 生成描述并进入索引。', '微博仅导入有授权的正文/API；配置 WEIBO_API_URL、WEIBO_ACCESS_TOKEN、WEIBO_DATASET_ID 后验证近月同步、postId 去重与 90 天过期清理。', '打开 AI 对话编辑问题并切分支；每轮只注入最近 AI_CONTEXT_MAX_MESSAGES 条和 AI_CONTEXT_MAX_CHARS 字符，知识库低分时才查 Tavily。'],
     configTitle: '服务端环境变量（IDEA Run Configuration / Compose .env）',
     config: `DIFY_BASE_URL=http://localhost/v1\nDIFY_CHAT_API_KEY=app-...\nDIFY_KNOWLEDGE_API_KEY=dataset-...\nDIFY_DATASET_IDS=dataset-uuid\nAI_CONTEXT_MAX_MESSAGES=12\nAI_CONTEXT_MAX_CHARS=16000\nTAVILY_API_KEY=\nWEIBO_API_URL=\nWEIBO_ACCESS_TOKEN=\nWEIBO_DATASET_ID=`,
     codeTitle: '真实接口代码：文件进入异步索引队列',
     code: `@PostMapping(value = "/documents/upload",\n    consumes = MediaType.MULTIPART_FORM_DATA_VALUE)\npublic Map<String, Object> upload(Principal principal,\n    @RequestParam String datasetId,\n    @RequestPart("file") MultipartFile file) {\n  return ingestion.submitFile(\n      principal.getName(), datasetId, file);\n}\n\n// Controller 只做 HTTP 编排；Service 校验并写任务表，再投递 RabbitMQ。`,
-    notes: ['完整对话保存在 MySQL；仅最近窗口进入模型，减少无限上下文的延迟与成本。', '知识库图片/OCR、PDF 和 Excel 的解析由 Dify 所选 parser/多模态模型提供；本项目负责受限上传、异步任务和状态追踪。', 'Tavily 是可选外部搜索 API；必须配置自己的 Key。微博不会爬取登录页面，月同步只调用显式配置的授权 JSON API。', 'Dify/Tavily/微博凭据没有配置时仅验证本地服务、鉴权与防 SSRF，不能将其说成真实检索已跑通。'],
+    notes: ['完整对话保存在 MySQL；仅最近窗口进入模型，减少无限上下文的延迟与成本。', '知识库图片通过 Dify 视觉 Chatflow 生成可检索的描述与文字；PDF 和 Excel 由 Dify 所选解析器处理。本项目负责受限上传、异步任务和状态追踪。', 'Tavily 是可选外部搜索 API；必须配置自己的 Key。微博不会爬取登录页面，月同步只调用显式配置的授权 JSON API。', 'Dify/Tavily/微博凭据没有配置时仅验证本地服务、鉴权与防 SSRF，不能将其说成真实检索已跑通。'],
   },
 };
 
@@ -729,9 +759,9 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     exercises: ['给表单导出增加 form:export 权限，并确保普通用户请求返回 403。', '解释用户、角色、权限三张关系如何查到一个权限码。'],
   },
   auth: {
-    files: ['backend/account-service/src/main/java/com/learning/cloud/controller/AuthController.java', 'backend/account-service/src/main/java/com/learning/cloud/service/impl/AccountAuthServiceImpl.java', 'backend/account-service/src/main/java/com/learning/cloud/config/AccountPasswordInitializer.java', 'backend/common/src/main/java/com/learning/cloud/JwtService.java', 'backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/resources/application.yml'],
-    verify: ['POST /api/auth/login，body 用 {"username":"admin","password":"123456"}。', '把 data.accessToken 放进 Authorization: Bearer 请求 /api/users/me。', '用错误密码登录，预期 401。'],
-    pitfalls: ['JWT 是签名令牌，不是加密的密码保险箱；不要把密码放进 Token。', '本项目 OAuth 流程是模拟授权，不是正式 OAuth2 身份服务。'],
+    files: ['backend/account-service/src/main/java/com/learning/cloud/controller/AuthController.java', 'backend/account-service/src/main/java/com/learning/cloud/service/impl/AccountAuthServiceImpl.java', 'backend/account-service/src/main/java/com/learning/cloud/config/AccountPasswordInitializer.java', 'backend/common/src/main/java/com/learning/cloud/JwtService.java', 'backend/account-service/src/main/java/com/learning/cloud/security/JwtAuthFilter.java', 'backend/account-service/src/main/java/com/learning/cloud/service/TokenRevocationService.java', 'backend/account-service/src/main/java/com/learning/cloud/mapper/RevokedTokenMapper.java', 'backend/account-service/src/main/resources/schema.sql'],
+    verify: ['POST /api/auth/login，body 用 {"username":"admin","password":"123456"}。', '把 data.accessToken 放进 Authorization: Bearer 请求 /api/users/me。', '携带当前 Bearer 调用 POST /api/auth/logout，预期 204；再用同一 Token 访问 /api/users/me，预期 401。', '用错误密码登录，预期 401。'],
+    pitfalls: ['JWT 是签名令牌，不是加密的密码保险箱；不要把密码放进 Token。', '服务端只保存 Token 的 SHA-256 摘要到期时间，不保存原始令牌；登出 API 必须携带 Bearer Token。', '本项目 OAuth 流程是模拟授权，不是正式 OAuth2 身份服务。'],
     exercises: ['在 LoginDto 增加校验并观察错误输入的响应。', '追踪 JWT 从签发、请求头传递、过滤器验签到 SecurityContext 的路径。'],
   },
   nacos: {
@@ -742,7 +772,7 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
   },
   gateway: {
     files: ['backend/gateway-service/src/main/resources/application.yml', 'backend/gateway-service/src/main/java/com/learning/cloud/GatewayServiceApplication.java', 'compose.yaml'],
-    verify: ['通过 8081 调用登录和表单接口；再对照业务服务端口直连。', '确认 /api/forms 与 /api/seckill 路由到 form-service。', '观察 gateway 日志中的路由与服务发现错误。'],
+    verify: ['通过 8081 调用登录、表单和电商商品接口；再对照业务服务端口直连。', '确认 /api/store/products 路由到 product-service，/api/store/orders 路由到 order-service。', '观察 gateway 日志中的路由与服务发现错误。'],
     pitfalls: ['请求路径未匹配 Path 谓词会得到 404。', 'Gateway 使用 lb:// 服务名需要服务已注册到 Nacos。'],
     exercises: ['新增一个 /api/demo/** 路由并指向新服务名。', '解释浏览器只需要访问 Gateway 端口的原因。'],
   },
@@ -759,28 +789,28 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
     exercises: ['添加一个状态字段并贯穿 schema、Entity、DTO、Service、VO。', '给列表增加状态筛选，并确保 SQL 条件仅在参数有值时生效。'],
   },
   redis: {
-    files: ['backend/form-service/src/main/resources/application.yml', 'compose.yaml', 'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java'],
-    verify: ['docker exec spring-learning-redis redis-cli PING 应返回 PONG。', 'GET seckill:activity:1001:stock 查看初始化库存。', '重启 form-service 后再次 GET，确认已有库存不会被重置。'],
+    files: ['backend/inventory-service/src/main/resources/application.yml', 'compose.yaml', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryProcessingGate.java', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryService.java'],
+    verify: ['docker exec spring-learning-redis redis-cli PING 应返回 PONG。', '观察 inventory-service 的 commerce:inventory:in-flight Sorted Set 租约；它限制在途 MySQL 事务，不表示可售库存。', '停止 Redis 后确认闸门 fail-closed：消费者不扣库存且消息按队列策略重试；MySQL 的库存和预留表仍是恢复依据。'],
     pitfalls: ['Redis key 要有清晰前缀、生命周期和恢复策略。', 'AOF 有助于恢复 Redis 数据，但不能代替 MySQL 业务订单。'],
-    exercises: ['用 Redis CLI 设置带 TTL 的临时 key，再观察过期。', '解释主从复制和 Sentinel 故障转移分别解决什么问题。'],
+    exercises: ['用 Redis CLI 设置带 TTL 的临时 key，再观察过期。', '解释主从复制和 Sentinel 故障转移分别解决什么问题。', '阅读 InventoryProcessingGate 的 Lua 脚本，解释 Redis 租约与 MySQL 条件扣减的职责边界。'],
   },
   seckill: {
-    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/SeckillController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderProcessor.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderConsumer.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/SeckillActivityMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/config/SeckillActivityInitializer.java', 'backend/account-service/src/main/resources/schema.sql'],
-    verify: ['登录后点击“立即秒杀”：Redis 可用库存先预占，MySQL 成交库存暂时不变。', '订单变成 SUCCEEDED 后，seckill_activity.stock 减 1，订单状态与库存扣减同一事务提交。', '重复参与返回 DUPLICATE；活动售罄返回 SOLD_OUT；确认 MySQL 库存不会小于 0。', '测试投递或消费失败补偿，检查订单 FAILED、数据库库存不变、Redis 预占恢复。'],
-    pitfalls: ['用户名从 Authentication 获取，不能接受客户端传入 userId。', '失败订单的 Redis 库存回补必须幂等；不能简单每次异常都 INCR。', 'Redis、MySQL、RabbitMQ 通过 Saga 最终一致，需给死信队列配置监控和库存对账。'],
-    exercises: ['构造可重放的消费事件，验证同一 orderId 不会重复改变状态。', '扩展活动结束时间，并在 Lua 内校验活动状态和库存。'],
+    files: ['backend/product-service/src/main/java/com/learning/cloud/controller/ProductController.java', 'backend/product-service/src/main/java/com/learning/cloud/service/ProductCatalogService.java', 'backend/cart-service/src/main/java/com/learning/cloud/controller/CartController.java', 'backend/cart-service/src/main/java/com/learning/cloud/mapper/CartItemMapper.java', 'backend/cart-service/src/main/java/com/learning/cloud/service/CartService.java', 'backend/cart-service/src/main/java/com/learning/cloud/service/CartEventConsumer.java', 'backend/cart-service/src/main/resources/schema.sql', 'backend/order-service/src/main/java/com/learning/cloud/controller/OrderController.java', 'backend/order-service/src/main/java/com/learning/cloud/mapper/CommerceOrderMapper.java', 'backend/order-service/src/main/java/com/learning/cloud/entity/CommerceOrderItem.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderCheckoutService.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderWriteService.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderOutboxRelay.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderWorkflowService.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderExpirationScheduler.java', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryProcessingGate.java', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryService.java', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryCommandConsumer.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentService.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentWriteService.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentCommandConsumer.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentOutboxRelay.java', 'backend/db/commerce-databases.sql'],
+    verify: ['登录后进入“秒杀实战”，加入上架商品并确认订单；购物车的价格只用于显示，后端以商品服务报价为准。', '查 RabbitMQ 管理页：订单服务 Outbox Relay 发布 inventory.reserve.v1，Publisher Confirm 后 Outbox 才会标记 PUBLISHED。', '在 Redis 检查 commerce:inventory:in-flight 有界租约集合；并发消费者数量不超过 app.inventory.redis-gate.max-in-flight。', '观察库存预留结果：全部商品可用才会整单预留；库存不足则订单 REJECTED，任何商品库存都不扣。', '支付后订单先显示 PAYMENT_PROCESSING；支付服务事务完成扣买家、入商户、写两条分录，再由 Outbox 推进订单 PAID 和库存 COMMITTED。', '将订单设为已过期的 PENDING_PAYMENT 后，调度器只能成功取消一次并通过 Outbox 释放预留库存。'],
+    pitfalls: ['Redis 闸门控制库存数据库的并发，不是库存权威值；可售数量以 inventory-service 的 MySQL 条件更新为准。', 'PAYMENT_PROCESSING 不参与超时取消竞争，避免支付请求已被可靠受理后又错误释放库存。', 'RabbitMQ 采用至少一次投递；消费者幂等，DLQ 必须告警、核对和人工安全重放。', '本地每个服务使用独立 schema，但同一 MySQL 实例；生产环境再隔离实例、账号、网络与备份。'],
+    exercises: ['将并发闸门上限调成 2，再并发确认多笔订单，观察 RabbitMQ 缓冲和 Redis 全局令牌上限。', '模拟支付服务停止：Outbox 命令保持可重发，订单维持 PAYMENT_PROCESSING；恢复后检查支付事件和订单状态最终收敛。', '构造消费者 DLQ 消息，修复后按 eventId 重放，并验证订单、库存与账本没有重复变化。'],
   },
   mq: {
-    files: ['backend/form-service/src/main/java/com/learning/cloud/config/RabbitMqConfig.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/SeckillOrderConsumer.java', 'backend/form-service/src/main/resources/application.yml', 'compose.yaml'],
-    verify: ['打开 http://localhost:15672 登录 learning / learning_pass 查看 learning.seckill.order 队列。', '前端提交秒杀后查看消息投递、消费者 ACK 和订单状态。', '停止消费者模拟异常，确认 3 次重试后消息进入 learning.seckill.order.dead。'],
+    files: ['backend/order-service/src/main/java/com/learning/cloud/service/OrderWriteService.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderOutboxRelay.java', 'backend/inventory-service/src/main/java/com/learning/cloud/service/InventoryOutboxRelay.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentOutboxRelay.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentCommandConsumer.java', 'backend/order-service/src/main/resources/application.yml', 'compose.yaml'],
+    verify: ['打开 http://localhost:15672 登录 learning / learning_pass 查看 commerce.* 队列与对应 .dlq。', '创建订单后查 commerce_order 与 commerce_order_outbox，确认订单状态和待发事件一起提交。', 'Relay 等到 confirm+路由成功后标记 PUBLISHED；消费者成功处理后 ACK。', '注入临时消费错误，检查指数重试；重试耗尽后消息应进入相应 DLQ 并触发人工处理。'],
     pitfalls: ['仅调用 convertAndSend 不等于消息已被消费。', '生产端确认、消费者 ACK、重试、死信和幂等是不同环节。'],
     exercises: ['定义带 eventId 的订单事件并说明重复消费如何避免重复业务。', '画出 Outbox 表、消息发布器和消费者之间的重试流程。'],
   },
   transactions: {
-    files: ['backend/form-service/src/main/java/com/learning/cloud/controller/WalletTransactionController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletTransactionService.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/WalletTransactionMapper.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/WalletAccount.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletOutboxRelay.java', 'backend/form-service/src/main/java/com/learning/cloud/service/WalletProjectionConsumer.java', 'backend/form-service/src/main/java/com/learning/cloud/config/WalletEventsConfig.java', 'backend/account-service/src/main/resources/schema.sql'],
-    verify: ['启动 account-service 会自动执行 schema.sql；如果你只连接 HexHub，则运行该文件中的 wallet_* 建表语句。', '登录后访问本页，DEMO-1001 向 DEMO-1002 转账 10.00；余额总和应仍为 1500.00，两条 ledger 一扣一入。', '点击“重复发送上次请求”，应返回同一 transferId 且余额不再变化；相同 key 换金额应得到 409。', '停止 MQ 或 form-service 后再转账：主账成功时 outbox 保持 PENDING/PUBLISHING；恢复服务后投递并追上 projection。', '查看 wallet_account.version 与 wallet_balance_projection.version 最终相同；重复消费同一 eventId 不应重复应用；重试耗尽时检查 RabbitMQ 死信队列。'],
+    files: ['backend/order-service/src/main/java/com/learning/cloud/service/OrderWorkflowService.java', 'backend/order-service/src/main/java/com/learning/cloud/service/OrderOutboxRelay.java', 'backend/payment-service/src/main/java/com/learning/cloud/controller/PaymentController.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentService.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentWriteService.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentCommandConsumer.java', 'backend/payment-service/src/main/java/com/learning/cloud/service/PaymentOutboxRelay.java', 'backend/payment-service/src/main/java/com/learning/cloud/mapper/PaymentMapper.java', 'backend/payment-service/src/main/resources/schema.sql'],
+    verify: ['先在电商全链路页面创建订单并等待 PENDING_PAYMENT，然后发起支付。', '支付接口只受理请求并返回 PROCESSING；订单服务写入 PAYMENT_PROCESSING 和 payment.requested Outbox 后，支付消费者才会实际扣款。', '成功后查看买家余额与支付账本：买家负数借方、merchant:learning 正数贷方合计为 0。', '用相同幂等键重复请求不得重复扣款；把相同 key 用于另一订单应返回冲突。', '支付成功后库存 RESERVED 转 COMMITTED；过期未支付订单转 CANCELLED，并通过 Outbox 释放库存。', '停止 payment-service 时，订单请求事件仍留在 order Outbox；恢复后 Relay 发布。查看 RabbitMQ Confirm、消息 ACK、DLQ 和 payment_outbox。'],
     pitfalls: ['跨服务调用无法靠一个 @Transactional 自动覆盖两个数据库和 RabbitMQ。', '资金使用 DECIMAL，不用 float/double；更新余额要条件 SQL、行锁和不可变流水。', '不要把“消息已发出”当作 MQ 已接收；检查 Publisher Confirm、Outbox 状态和消费者日志。'],
-    exercises: ['增加每日转账限额并在账户锁内校验；并发跑多笔转账后检查所有账户余额总和。', '写一个只读对账 SQL，比较每个账户主账余额与 ledger 汇总，并把差异写入人工处理表。'],
+    exercises: ['给支付消费者加入渠道交易号和回调验签，设计回调重复、乱序、超时的幂等测试。', '写一条只读对账 SQL，检查每张 payment_no 的借贷分录合计是否为 0，再比较买家/商户余额快照与流水汇总。', '设计支付 Outbox 积压与 payment.requested DLQ 的告警阈值、核对步骤和可审计重放流程。'],
   },
   'cache-defense': {
     files: ['backend/form-service/src/main/java/com/learning/cloud/controller/CacheDemoController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/CacheDefenseService.java', 'backend/form-service/src/main/java/com/learning/cloud/mapper/DemoFormMapper.java', 'backend/form-service/src/main/resources/application.yml', 'compose.yaml'],
@@ -808,20 +838,20 @@ export const backendLessonGuides: Record<string, BackendLessonGuide> = {
   },
   logging: {
     files: ['backend/form-service/src/main/java/com/learning/cloud/controller/OperationLogController.java', 'backend/form-service/src/main/java/com/learning/cloud/service/impl/OperationLogServiceImpl.java', 'backend/form-service/src/main/java/com/learning/cloud/entity/OperationLog.java', 'frontend/apps/web-antd/src/views/learning/module.vue'],
-    verify: ['完成一次秒杀，在当前页面的日志表格查询“秒杀下单”。', '翻页、按用户或操作关键词搜索并核对 total。', '使用无 user:list 权限的账号调用 GET /api/logs，确认返回 403。'],
+    verify: ['完成一次下单，在当前页面的日志表格按用户或操作关键词查找业务审计记录。', '翻页、按用户或操作关键词搜索并核对 total。', '使用无 user:list 权限的账号调用 GET /api/logs，确认返回 403。'],
     pitfalls: ['日志不能泄漏认证凭证。', 'traceId 需要跨 Gateway 和 Feign 传递，单服务生成不足以串链路。'],
-    exercises: ['为秒杀失败增加结构化日志字段：activityId、原因、traceId。', '定义一条 RBAC 管理审计日志需要记录哪些字段。'],
+    exercises: ['为订单状态变更增加结构化日志字段：orderNo、fromStatus、toStatus、eventId、traceId。', '定义一条 RBAC 管理审计日志需要记录哪些字段。'],
   },
   deploy: {
-    files: ['compose.yaml', 'backend/account-service/Dockerfile', 'backend/form-service/Dockerfile', 'backend/gateway-service/Dockerfile', 'README.md'],
-    verify: ['先运行 docker compose config 检查 YAML，再启动基础设施。', '镜像构建前确认 Docker Desktop 正常且基础镜像可拉取。', '用健康检查与端口确认服务启动，不要只看容器处于 running。'],
-    pitfalls: ['Compose 服务间连接用服务名；宿主机 IDEA 连接使用 localhost。', 'down -v 会删除命名卷数据库数据。', 'Dockerfile 构建需要访问 Maven 与基础镜像仓库。'],
-    exercises: ['给服务添加 healthcheck 和 restart policy。', '为 Kubernetes Deployment 增加 requests/limits 与 Secret 环境变量。'],
+    files: ['frontend/Dockerfile', 'frontend/Dockerfile.dockerignore', 'frontend/apps/web-antd/.env.production', 'frontend/deploy/default.conf.template', 'compose.yaml', 'deploy/k8s/frontend.yaml', 'backend/gateway-service/Dockerfile'],
+    verify: ['在仓库根目录运行 docker compose --env-file backend/.env --profile frontend config，确认可选 frontend 服务的构建上下文、3000:8080 端口与 API_UPSTREAM。', '执行 docker compose --env-file backend/.env --profile frontend up -d --build frontend；访问 http://localhost:3000，确认静态页面可加载。', '确保 Gateway 正在 IDEA 监听 8081；从浏览器登录/查询列表，确认容器 Nginx 将 /api 请求转发到 host.docker.internal:8081。', '运行 docker compose --profile frontend logs -f frontend；检查 Nginx 启动、SSE 缓冲关闭和 /healthz 健康检查。', '构建带版本号的镜像并 push 到 Registry；服务器 pull 后启动。检查页面、静态资源、API、头像上传和 AI SSE。', 'K8s apply 前替换 deploy/k8s/frontend.yaml 的镜像名；apply 后用 kubectl rollout status、get pods,svc,ingress 和 describe pod 检查就绪与镜像拉取。'],
+    pitfalls: ['Docker image 不会“挂载到宿主机”；bind mount 映射的是宿主机目录/文件，named volume 是 Docker 管理的数据目录。', '生产不要挂载本机源码或 dist 覆盖镜像内容；这会让部署依赖特定服务器路径并削弱版本不可变性。', '容器内 localhost 指容器自身；IDEA Gateway 用 host.docker.internal，Compose 网络里的 Gateway 用 gateway-service:8081。', 'K8s Pod 不能默认访问开发机的 host.docker.internal；API_UPSTREAM 必须是集群 Service DNS 或网络可达的公网/内网域名。', '私有镜像仓库需创建同命名空间的 imagePullSecret；切换 tag 后确认 imagePullPolicy 和 rollout 结果。'],
+    exercises: ['把 Compose 中 FRONTEND_API_UPSTREAM 改为 gateway-service:8081，并解释容器 DNS 与宿主机地址的区别。', '只读挂载 Nginx 配置到测试容器，对比 bind mount 与把配置 COPY 进镜像的发布差异。', '为 K8s Ingress 增加 HTTPS 域名和证书，部署两个副本并完成一次版本更新与回滚。'],
   },
   'ai-rag': {
     files: ['backend/gateway-service/src/main/resources/application.yml', 'backend/account-service/src/main/java/com/learning/cloud/controller/MenuController.java', 'backend/ai-service/src/main/java/com/learning/cloud/controller/AiChatController.java', 'backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java', 'backend/ai-service/src/main/java/com/learning/cloud/vo/ChatSourceVo.java', 'backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java', 'backend/ai-service/src/main/resources/schema.sql', 'backend/knowledge-service/src/main/java/com/learning/cloud/controller/KnowledgeController.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeIngestionService.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java', 'backend/knowledge-service/src/main/java/com/learning/cloud/config/KnowledgeQueueConfig.java', 'backend/knowledge-service/src/main/resources/schema.sql', 'frontend/apps/web-antd/src/views/ai/chat.vue', 'frontend/apps/web-antd/src/views/ai/knowledge.vue'],
     verify: ['GET /api/knowledge/connection 显示 configured 字段但绝不返回密钥。', '本机测试过 Gateway 转发到 knowledge-service，未登录为 401；公网 URL 指向 127.0.0.1 时返回 400。', '配置 Dify 后上传文档，观察 QUEUED→PROCESSING→INDEXING→SUCCEEDED；Rabbit 重试失败最终进入 DLQ。', '设置 DIFY_DATASET_IDS 和 Knowledge API Key 测试命中；低于 RAG_MIN_SCORE 时检查 Tavily 来源和网页 URL。', '停止回答保存部分内容；继续生成；编辑旧问题后切换新旧分支验证历史不覆盖。', '用授权微博测试只拉近一个月、重复 postId 不创建新任务、过 90 天后删除 Dify document。'],
-    pitfalls: ['Dify Chat Key、Dify Knowledge Key、Tavily Key 作用不同；都只配置在服务端。', '图片 OCR 由知识库 parser/多模态索引模型负责；仅上传图片文件不等于自动完成 OCR。', '网页抓取要防 SSRF、限制重定向/响应大小/超时；微博只能接授权接口，不能抓 cookie 或登录页。', '外部 API 不可用时要显示任务/检索错误；不要伪造答案或把 indexing 任务直接标记成功。'],
+    pitfalls: ['Dify Chat Key、Dify Knowledge Key、Tavily Key 作用不同；都只配置在服务端。', '图片导入需要已发布且启用图片输入的 Dify 视觉 Chatflow，并配置 DIFY_CHAT_API_KEY；未配置时任务会失败，不会假报成功。', '网页抓取要防 SSRF、限制重定向/响应大小/超时；微博只能接授权接口，不能抓 cookie 或登录页。', '外部 API 不可用时要显示任务/检索错误；不要伪造答案或把 indexing 任务直接标记成功。'],
     exercises: ['给检索到的引用加来源持久化和消息详情展示，并比较 cosine score threshold 对 precision/recall 的影响。', '将最近消息窗口升级成可配置 token 预算与滚动摘要，并测试编辑分支的摘要边界。', '给 Rabbit DLQ 页面增加失败原因、重放和审计权限。'],
   },
 };
