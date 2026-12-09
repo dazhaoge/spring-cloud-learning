@@ -2,8 +2,10 @@ package com.learning.cloud.vo;
 
 import com.learning.cloud.entity.DemoUser;
 
-public record UserProfileVo(Long id, String username, String displayName, String email, String avatar) {
-  public static UserProfileVo from(DemoUser user) {
-    return new UserProfileVo(user.getId(), user.getUsername(), user.getDisplayName(), user.getEmail(), user.getAvatar());
+public record UserProfileVo(Long id, String username, String displayName, String email, String avatar,
+    Long organizationId, String organizationName, Long departmentId, String departmentName) {
+  public static UserProfileVo from(DemoUser user, String organizationName, String departmentName) {
+    return new UserProfileVo(user.getId(), user.getUsername(), user.getDisplayName(), user.getEmail(), user.getAvatar(),
+        user.getOrganizationId(), organizationName, user.getDepartmentId(), departmentName);
   }
 }

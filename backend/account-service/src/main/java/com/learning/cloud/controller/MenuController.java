@@ -60,6 +60,8 @@ public class MenuController {
     }
     if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacAdmin", "path", "rbac",
         "component", "/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
+    if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacOrganization", "path", "rbac-organization",
+        "component", "/rbac/organization", "meta", Map.of("title", "组织与部门", "icon", "lucide:network")));
     if (examples.isEmpty()) return List.of(learning);
     Map<String, Object> exampleMenu = Map.of("name", "Examples", "path", "/examples", "children", examples,
         "meta", Map.of("title", "功能示例", "icon", "lucide:layers", "order", 2));

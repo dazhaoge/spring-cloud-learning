@@ -67,6 +67,10 @@ onMounted(loadUsers);
         <label class="mb-3 block space-y-1 text-sm text-foreground">用户名<input :value="profile.username" disabled class="w-full rounded-md border border-input bg-muted px-3 py-2 text-muted-foreground" /></label>
         <label class="mb-3 block space-y-1 text-sm text-foreground">显示名称<input v-model="profile.displayName" :disabled="!canUpdateProfile()" class="w-full rounded-md border border-input bg-background px-3 py-2 text-foreground disabled:bg-muted" /></label>
         <label class="mb-4 block space-y-1 text-sm text-foreground">邮箱<input v-model="profile.email" type="email" :disabled="!canUpdateProfile()" class="w-full rounded-md border border-input bg-background px-3 py-2 text-foreground disabled:bg-muted" /></label>
+        <div class="mb-4 grid gap-3 text-sm sm:grid-cols-2">
+          <p class="text-muted-foreground">组织：<span class="text-foreground">{{ profile.organizationName || '未分配' }}</span></p>
+          <p class="text-muted-foreground">部门：<span class="text-foreground">{{ profile.departmentName || '未分配' }}</span></p>
+        </div>
         <button v-if="canUpdateProfile()" class="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" :disabled="saving" @click="saveProfile">{{ saving ? '保存中…' : '保存个人信息' }}</button>
         <p v-if="notice" class="mt-3 text-sm text-emerald-600 dark:text-emerald-400">{{ notice }}</p>
       </article>
@@ -75,9 +79,9 @@ onMounted(loadUsers);
         <div class="mb-4 flex items-center justify-between"><h2 class="font-semibold text-foreground">用户列表</h2><span class="text-sm text-muted-foreground">共 {{ total }} 人</span></div>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse text-left text-sm">
-            <thead><tr class="border-b border-border text-muted-foreground"><th class="p-2">ID</th><th class="p-2">用户名</th><th class="p-2">显示名称</th><th class="p-2">邮箱</th></tr></thead>
+            <thead><tr class="border-b border-border text-muted-foreground"><th class="p-2">ID</th><th class="p-2">用户名</th><th class="p-2">显示名称</th><th class="p-2">组织</th><th class="p-2">部门</th><th class="p-2">邮箱</th></tr></thead>
             <tbody>
-              <tr v-for="user in users" :key="user.id" class="border-b border-border last:border-0"><td class="p-2 text-foreground">{{ user.id }}</td><td class="p-2 text-foreground">{{ user.username }}</td><td class="p-2 text-foreground">{{ user.displayName }}</td><td class="p-2 text-foreground">{{ user.email }}</td></tr>
+              <tr v-for="user in users" :key="user.id" class="border-b border-border last:border-0"><td class="p-2 text-foreground">{{ user.id }}</td><td class="p-2 text-foreground">{{ user.username }}</td><td class="p-2 text-foreground">{{ user.displayName }}</td><td class="p-2 text-foreground">{{ user.organizationName || '未分配' }}</td><td class="p-2 text-foreground">{{ user.departmentName || '未分配' }}</td><td class="p-2 text-foreground">{{ user.email }}</td></tr>
             </tbody>
           </table>
         </div>

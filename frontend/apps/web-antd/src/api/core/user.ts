@@ -8,6 +8,10 @@ export interface LearningUser {
   displayName: string;
   email: string;
   avatar: string;
+  organizationId: number | null;
+  organizationName: string | null;
+  departmentId: number | null;
+  departmentName: string | null;
 }
 
 export interface UserPage {

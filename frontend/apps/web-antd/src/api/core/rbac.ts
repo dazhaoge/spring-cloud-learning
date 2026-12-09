@@ -4,6 +4,10 @@ export interface RbacUser {
   id: number;
   username: string;
   displayName: string;
+  organizationId: number | null;
+  organizationName: string | null;
+  departmentId: number | null;
+  departmentName: string | null;
   roleIds: number[];
 }
 
@@ -32,6 +36,13 @@ export function getRbacOverviewApi() {
 
 export function assignUserRolesApi(userId: number, roleIds: number[]) {
   return requestClient.put(`/admin/rbac/users/${userId}/roles`, { roleIds });
+}
+
+export function assignUserOrganizationRolesApi(
+  userId: number,
+  assignment: { organizationId: number | null; departmentId: number | null; roleIds: number[] },
+) {
+  return requestClient.put(`/admin/rbac/users/${userId}/assignment`, assignment);
 }
 
 export function assignRolePermissionsApi(roleId: number, permissionCodes: string[]) {

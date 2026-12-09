@@ -18,6 +18,8 @@ public class DemoUser {
   @TableField("display_name") private String displayName;
   private String email;
   private String avatar;
+  @TableField("organization_id") private Long organizationId;
+  @TableField("department_id") private Long departmentId;
   @TableField("created_at") private LocalDateTime createdAt;
 
   public Long getId() { return id; }
@@ -32,6 +34,10 @@ public class DemoUser {
   public void setEmail(String email) { this.email = email; }
   public String getAvatar() { return avatar; }
   public void setAvatar(String avatar) { this.avatar = avatar; }
+  public Long getOrganizationId() { return organizationId; }
+  public void setOrganizationId(Long organizationId) { this.organizationId = organizationId; }
+  public Long getDepartmentId() { return departmentId; }
+  public void setDepartmentId(Long departmentId) { this.departmentId = departmentId; }
   public LocalDateTime getCreatedAt() { return createdAt; }
   public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

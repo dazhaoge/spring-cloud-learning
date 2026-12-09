@@ -18,6 +18,8 @@ IDEA 默认 Run Configuration 使用 `localhost:6379` 单机 Redis。想让 IDEA
 
 HexHub 新建 MySQL 连接：MySQL、主机 `127.0.0.1`、端口 `3306`、用户名 `learning`、密码 `learning_pass`、数据库 `learning_platform`。Root 密码 `learning_root`。本地学习默认值，不要暴露到公网。Compose 使用命名卷保存数据；`docker compose down` 保留卷，`docker compose down -v` 会删除数据库数据。
 
+RBAC 组织/部门功能升级已有数据库时，按 [升级说明](docs/rbac-organization-department.md) 在 HexHub 执行一次 `backend/db/rbac-organization-department.sql`，再重启 account-service。
+
 Nacos 控制台：<http://localhost:8080/>；Redis 主节点暴露 `6379` 并开启 AOF，另有一个 replica 和三个 Sentinel。RabbitMQ 管理台：<http://localhost:15672/>，账号 `learning`，密码 `learning_pass`。在 IDEA 运行后端时启动依赖：
 
 ```powershell

@@ -2,8 +2,10 @@ package com.learning.cloud.controller;
 
 import com.learning.cloud.dto.PermissionAssignmentDto;
 import com.learning.cloud.dto.RoleAssignmentDto;
+import com.learning.cloud.dto.UserOrganizationRoleAssignmentDto;
 import com.learning.cloud.service.RbacAdminService;
 import com.learning.cloud.vo.RbacOverviewVo;
+import com.learning.cloud.vo.UserOrganizationRoleAssignmentVo;
 import jakarta.validation.Valid;
 
 import java.util.Map;
@@ -38,6 +40,12 @@ public class RbacAdminController {
     @PutMapping("/users/{userId}/roles")
     public Map<String, Object> assignRoles(@PathVariable long userId, @AuthenticationPrincipal String operator, @Valid @RequestBody RoleAssignmentDto request) {
         return rbacAdmin.assignRoles(userId, operator, request.roleIds());
+    }
+
+    @PutMapping("/users/{userId}/assignment")
+    public UserOrganizationRoleAssignmentVo assignOrganizationRoles(@PathVariable long userId,
+        @AuthenticationPrincipal String operator, @Valid @RequestBody UserOrganizationRoleAssignmentDto request) {
+        return rbacAdmin.assignOrganizationRoles(userId, operator, request);
     }
 
     @PutMapping("/roles/{roleId}/permissions")

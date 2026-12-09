@@ -5,8 +5,13 @@ import com.learning.cloud.entity.DemoUser;
 import com.learning.cloud.entity.SysPermission;
 import com.learning.cloud.entity.SysRole;
 import com.learning.cloud.entity.SysRolePermission;
+import com.learning.cloud.entity.SysDepartment;
+import com.learning.cloud.entity.SysOrganization;
 import com.learning.cloud.entity.SysUserRole;
+import com.learning.cloud.dto.UserOrganizationRoleAssignmentDto;
 import com.learning.cloud.mapper.DemoUserMapper;
+import com.learning.cloud.mapper.SysDepartmentMapper;
+import com.learning.cloud.mapper.SysOrganizationMapper;
 import com.learning.cloud.mapper.SysPermissionMapper;
 import com.learning.cloud.mapper.SysRoleMapper;
 import com.learning.cloud.mapper.SysRolePermissionMapper;
@@ -14,6 +19,7 @@ import com.learning.cloud.mapper.SysUserRoleMapper;
 import com.learning.cloud.service.RbacAdminService;
 import com.learning.cloud.service.RbacService;
 import com.learning.cloud.vo.RbacOverviewVo;
+import com.learning.cloud.vo.UserOrganizationRoleAssignmentVo;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,15 +39,20 @@ public class RbacAdminServiceImpl implements RbacAdminService {
   private final SysUserRoleMapper userRoles;
   private final SysRolePermissionMapper rolePermissions;
   private final RbacService rbac;
+  private final SysOrganizationMapper organizations;
+  private final SysDepartmentMapper departments;
 
   public RbacAdminServiceImpl(DemoUserMapper users, SysRoleMapper roles, SysPermissionMapper permissions,
-      SysUserRoleMapper userRoles, SysRolePermissionMapper rolePermissions, RbacService rbac) {
+      SysUserRoleMapper userRoles, SysRolePermissionMapper rolePermissions, RbacService rbac,
+      SysOrganizationMapper organizations, SysDepartmentMapper departments) {
     this.users = users;
     this.roles = roles;
     this.permissions = permissions;
     this.userRoles = userRoles;
     this.rolePermissions = rolePermissions;
     this.rbac = rbac;
+    this.organizations = organizations;
+    this.departments = departments;
   }
 
   @Override
@@ -52,12 +63,18 @@ public class RbacAdminServiceImpl implements RbacAdminService {
         SysUserRole::getUserId, Collectors.mapping(SysUserRole::getRoleId, Collectors.toList())));
     Map<Long, SysPermission> permissionById = permissions.selectList(null).stream()
         .collect(Collectors.toMap(SysPermission::getId, Function.identity()));
+    Map<Long, String> organizationNames = organizations.selectList(null).stream()
+        .collect(Collectors.toMap(SysOrganization::getId, SysOrganization::getName));
+    Map<Long, String> departmentNames = departments.selectList(null).stream()
+        .collect(Collectors.toMap(SysDepartment::getId, SysDepartment::getName));
     Map<Long, List<String>> permissionCodesByRole = rolePermissionRows.stream().collect(Collectors.groupingBy(
         SysRolePermission::getRoleId,
         Collectors.mapping(row -> permissionById.get(row.getPermissionId()).getCode(), Collectors.toList())));
 
     var userViews = users.selectList(Wrappers.<DemoUser>lambdaQuery().orderByAsc(DemoUser::getId)).stream()
         .map(user -> new RbacOverviewVo.UserRoleVo(user.getId(), user.getUsername(), user.getDisplayName(),
+            user.getOrganizationId(), organizationNames.get(user.getOrganizationId()),
+            user.getDepartmentId(), departmentNames.get(user.getDepartmentId()),
             roleIdsByUser.getOrDefault(user.getId(), List.of()).stream().distinct().sorted().toList()))
         .toList();
     var roleViews = roles.selectList(Wrappers.<SysRole>lambdaQuery().orderByAsc(SysRole::getId)).stream()
@@ -91,6 +108,37 @@ public class RbacAdminServiceImpl implements RbacAdminService {
       userRoles.insert(relation);
     }
     return Map.of("userId", userId, "roleIds", roleIds);
+  }
+
+  @Override
+  @Transactional
+  public UserOrganizationRoleAssignmentVo assignOrganizationRoles(long userId, String operator,
+      UserOrganizationRoleAssignmentDto request) {
+    DemoUser user = users.selectById(userId);
+    if (user == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
+    if (request.departmentId() != null && request.organizationId() == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "选择部门时必须同时选择所属组织");
+    }
+    if (request.organizationId() != null) {
+      SysOrganization organization = organizations.selectById(request.organizationId());
+      if (organization == null || !Boolean.TRUE.equals(organization.getEnabled())) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "组织不存在或已停用");
+      }
+    }
+    if (request.departmentId() != null) {
+      SysDepartment department = departments.selectById(request.departmentId());
+      if (department == null || !Boolean.TRUE.equals(department.getEnabled())
+          || !request.organizationId().equals(department.getOrganizationId())) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "部门不存在、已停用或不属于所选组织");
+      }
+    }
+
+    List<Long> savedRoleIds = request.roleIds().stream().distinct().sorted().toList();
+    assignRoles(userId, operator, savedRoleIds);
+    user.setOrganizationId(request.organizationId());
+    user.setDepartmentId(request.departmentId());
+    users.updateById(user);
+    return new UserOrganizationRoleAssignmentVo(userId, request.organizationId(), request.departmentId(), savedRoleIds);
   }
 
   @Override
