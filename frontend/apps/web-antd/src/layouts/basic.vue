@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import type { NotificationItem } from '@vben/layouts';
+import type { NotificationRecord } from '#/api';
 
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { AuthenticationLoginExpiredModal } from '@vben/common-ui';
@@ -12,61 +13,21 @@ import { preferences, usePreferences } from '@vben/preferences';
 import { useAccessStore, useUserStore } from '@vben/stores';
 
 import { $t } from '#/locales';
+import {
+  clearNotificationsApi,
+  createNotificationWebSocketTicketApi,
+  deleteNotificationApi,
+  getNotificationsApi,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
+} from '#/api';
 import { useAuthStore } from '#/store';
 import LoginForm from '#/views/_core/authentication/login.vue';
 
-const notifications = ref<NotificationItem[]>([
-  {
-    id: 1,
-    avatar: 'https://avatar.vercel.sh/vercel.svg?text=VB',
-    date: '3小时前',
-    isRead: true,
-    message: '描述信息描述信息描述信息',
-    title: '收到了 14 份新周报',
-  },
-  {
-    id: 2,
-    avatar: 'https://avatar.vercel.sh/1',
-    date: '刚刚',
-    isRead: false,
-    message: '描述信息描述信息描述信息',
-    title: '朱偏右 回复了你',
-  },
-  {
-    id: 3,
-    avatar: 'https://avatar.vercel.sh/1',
-    date: '2024-01-01',
-    isRead: false,
-    message: '描述信息描述信息描述信息',
-    title: '曲丽丽 评论了你',
-  },
-  {
-    id: 4,
-    avatar: 'https://avatar.vercel.sh/satori',
-    date: '1天前',
-    isRead: false,
-    message: '描述信息描述信息描述信息',
-    title: '代办提醒',
-  },
-  {
-    id: 5,
-    avatar: 'https://avatar.vercel.sh/satori',
-    date: '1天前',
-    isRead: false,
-    message: '描述信息描述信息描述信息',
-    title: '跳转Workspace示例',
-    link: '/workspace',
-  },
-  {
-    id: 6,
-    avatar: 'https://avatar.vercel.sh/satori',
-    date: '1天前',
-    isRead: false,
-    message: '描述信息描述信息描述信息',
-    title: '跳转外部链接示例',
-    link: 'https://doc.vben.pro',
-  },
-]);
+const notifications = ref<NotificationItem[]>([]);
+let notificationSocket: WebSocket | undefined;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let notificationLayoutMounted = false;
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -79,7 +40,9 @@ const showDot = computed(() => notifications.value.some((item) => !item.isRead))
 const menus = computed(() => [
   {
     handler: () => {
-      router.push({ name: 'Profile' });
+      void router.push({ name: 'Profile' }).catch((error: unknown) => {
+        console.error('打开个人中心失败', error);
+      });
     },
     icon: 'lucide:user',
     text: $t('page.auth.profile'),
@@ -94,47 +57,124 @@ async function handleLogout() {
   await authStore.logout(false);
 }
 
-function handleNoticeClear() {
-  notifications.value = [];
+function toNotificationItem(item: NotificationRecord): NotificationItem {
+  return {
+    id: item.id,
+    avatar: preferences.app.defaultAvatar,
+    date: new Date(item.createdAt).toLocaleString(),
+    isRead: item.isRead,
+    message: item.message,
+    title: item.title,
+    link: item.link,
+  };
 }
 
-function markRead(id: number | string) {
-  const item = notifications.value.find((item) => item.id === id);
-  if (item) {
-    item.isRead = true;
+async function loadNotifications() {
+  const page = await getNotificationsApi(1, 50);
+  notifications.value = page.items.map(toNotificationItem);
+}
+
+function receiveNotification(record: NotificationRecord) {
+  if (!record || typeof record.id !== 'number') return;
+  const item = toNotificationItem(record);
+  notifications.value = [
+    item,
+    ...notifications.value.filter((existing) => existing.id !== item.id),
+  ].slice(0, 50);
+}
+
+async function connectNotificationSocket() {
+  if (!notificationLayoutMounted) return;
+  try {
+    const { ticket } = await createNotificationWebSocketTicketApi();
+    if (!notificationLayoutMounted) return;
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(
+      `${protocol}//${window.location.host}/ws/notifications?ticket=${encodeURIComponent(ticket)}`,
+    );
+    notificationSocket = socket;
+    socket.addEventListener('message', (event) => {
+      try {
+        const payload = JSON.parse(String(event.data)) as {
+          data?: NotificationRecord;
+          type?: string;
+        };
+        if (payload.type === 'notification' && payload.data) {
+          receiveNotification(payload.data);
+        }
+      } catch (error) {
+        console.error('读取实时通知失败', error);
+      }
+    });
+    socket.addEventListener('close', () => {
+      if (!notificationLayoutMounted) return;
+      reconnectTimer = setTimeout(() => void connectNotificationSocket(), 3000);
+    });
+  } catch {
+    // API 暂不可用时仍可使用页面；下次登录/刷新时会重新建立连接。
   }
 }
 
+function handleNoticeClear() {
+  void clearNotificationsApi()
+    .then(() => {
+      notifications.value = [];
+    })
+    .catch((error: unknown) => console.error('清空通知失败', error));
+}
+
+function markRead(id: number | string) {
+  void markNotificationReadApi(id)
+    .then(() => {
+      const item = notifications.value.find((notification) => notification.id === id);
+      if (item) item.isRead = true;
+    })
+    .catch((error: unknown) => console.error('标记通知已读失败', error));
+}
+
 function remove(id: number | string) {
-  notifications.value = notifications.value.filter((item) => item.id !== id);
+  void deleteNotificationApi(id)
+    .then(() => {
+      notifications.value = notifications.value.filter((item) => item.id !== id);
+    })
+    .catch((error: unknown) => console.error('删除通知失败', error));
 }
 
 function handleMakeAll() {
-  notifications.value.forEach((item) => (item.isRead = true));
+  void markAllNotificationsReadApi()
+    .then(() => {
+      notifications.value.forEach((item) => (item.isRead = true));
+    })
+    .catch((error: unknown) => console.error('全部标记已读失败', error));
 }
 
 const viewAll = () => {};
 
 const handleClick = (item: NotificationItem) => {
-  // 如果通知项有链接，点击时跳转
-  if (item.link) {
-    navigateTo(item.link, item.query, item.state);
-  }
+  if (item.link) navigateTo(item.link, item.query, item.state);
 };
 
 function navigateTo(link: string, query?: Record<string, any>, state?: Record<string, any>) {
   if (link.startsWith('http://') || link.startsWith('https://')) {
-    // 外部链接，在新标签页打开
-    window.open(link, '_blank');
+    window.open(link, '_blank', 'noopener,noreferrer');
   } else {
-    // 内部路由链接，支持 query 参数和 state
-    router.push({
-      path: link,
-      query: query || {},
-      state,
+    void router.push({ path: link, query: query || {}, state }).catch((error: unknown) => {
+      console.error('打开通知链接失败', error);
     });
   }
 }
+
+onMounted(() => {
+  notificationLayoutMounted = true;
+  void loadNotifications().catch(() => {});
+  void connectNotificationSocket();
+});
+
+onUnmounted(() => {
+  notificationLayoutMounted = false;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  notificationSocket?.close();
+});
 
 watch(
   () => ({

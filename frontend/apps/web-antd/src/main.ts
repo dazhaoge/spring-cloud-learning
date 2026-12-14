@@ -1,7 +1,13 @@
 import { initPreferences } from '@vben/preferences';
 import { unmountGlobalLoading } from '@vben/utils';
+import { setupMonacoEnvironment } from 'monaco-editor-vue/vite';
+
+import 'monaco-editor/min/vs/editor/editor.main.css';
 
 import { overridesPreferences, preferencesExtension } from './preferences';
+
+// Monaco 的 TypeScript / JavaScript 语言服务运行在 Vite Worker 中。
+setupMonacoEnvironment();
 
 /**
  * 应用初始化完成之后再进行页面加载渲染

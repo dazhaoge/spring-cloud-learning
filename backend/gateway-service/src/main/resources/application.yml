@@ -19,7 +19,7 @@ spring:
             - id: form-service
               uri: lb://form-service
               predicates:
-                - Path=/api/forms/**,/api/logs/**,/api/transactions/**,/api/cache-demo/**,/api/search-demo/**,/api/jvm-demo/**
+                - Path=/api/forms/**,/api/code-snippets/**,/api/logs/**,/api/transactions/**,/api/cache-demo/**,/api/search-demo/**,/api/jvm-demo/**
             - id: product-service
               uri: lb://product-service
               predicates:
@@ -48,4 +48,8 @@ spring:
               uri: lb://knowledge-service
               predicates:
                 - Path=/api/knowledge/**
+            - id: websocket-service
+              uri: lb://websocket-service
+              predicates:
+                - Path=/api/notifications/**,/ws/notifications/**
 management.endpoints.web.exposure.include: health,info,gateway

@@ -42,16 +42,19 @@ public class MenuController {
         "meta", Map.of("title", "后端学习路线", "icon", "lucide:book-open", "order", 1));
 
     java.util.ArrayList<Map<String, Object>> examples = new java.util.ArrayList<>();
-    if (permissions.contains("user:list")) examples.add(Map.of("name", "Users", "path", "users",
-        "component", "/users/index", "meta", Map.of("title", "用户与个人资料", "icon", "lucide:users")));
+    examples.add(Map.of("name", "AmapExample", "path", "amap", "component", "/examples/amap/index",
+        "meta", Map.of("title", "高德地图", "icon", "lucide:map-pin")));
+    if (permissions.contains("code:snippet")) examples.add(Map.of("name", "CodePlayground", "path", "code-playground",
+        "component", "/examples/code-playground/index",
+        "meta", Map.of("title", "代码练习台", "icon", "lucide:code-xml")));
     if (permissions.contains("form:read")) examples.add(Map.of("name", "DemoForms", "path", "forms",
-        "component", "/forms/index", "meta", Map.of("title", "分页 CRUD", "icon", "lucide:table")));
+        "component", "/examples/forms/index", "meta", Map.of("title", "分页 CRUD", "icon", "lucide:table")));
     if (permissions.contains("ai:chat")) {
-      examples.add(Map.of("name", "AiChat", "path", "ai-chat", "component", "/ai/chat",
+      examples.add(Map.of("name", "AiChat", "path", "ai-chat", "component", "/examples/ai/chat",
           "meta", Map.of("title", "AI 对话与 RAG", "icon", "lucide:bot")));
     }
     if (permissions.contains("knowledge:read")) {
-      examples.add(Map.of("name", "KnowledgeBase", "path", "knowledge", "component", "/ai/knowledge",
+      examples.add(Map.of("name", "KnowledgeBase", "path", "knowledge", "component", "/examples/ai/knowledge",
           "meta", Map.of("title", "Dify 知识库", "icon", "lucide:library-big")));
     }
     if (permissions.contains("commerce:use")) {
@@ -59,10 +62,9 @@ public class MenuController {
           "meta", Map.of("title", "电商完整流程", "icon", "lucide:shopping-cart")));
     }
     if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacAdmin", "path", "rbac",
-        "component", "/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
+        "component", "/examples/rbac/index", "meta", Map.of("title", "RBAC 权限管理", "icon", "lucide:key-round")));
     if (permissions.contains("rbac:manage")) examples.add(Map.of("name", "RbacOrganization", "path", "rbac-organization",
-        "component", "/rbac/organization", "meta", Map.of("title", "组织与部门", "icon", "lucide:network")));
-    if (examples.isEmpty()) return List.of(learning);
+        "component", "/examples/rbac/organization", "meta", Map.of("title", "组织与部门", "icon", "lucide:network")));
     Map<String, Object> exampleMenu = Map.of("name", "Examples", "path", "/examples", "children", examples,
         "meta", Map.of("title", "功能示例", "icon", "lucide:layers", "order", 2));
     return List.of(learning, exampleMenu);

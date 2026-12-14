@@ -19,4 +19,6 @@ public final class OrderCommands {
       String status, LocalDateTime deadline, String paymentRequestKey) {}
   public record PaymentRequest(String eventId, String orderNo, String username, String idempotencyKey) {}
   public record BeginPaymentResult(boolean accepted, String status, String reason) {}
+  public record NotificationPush(String eventId, String username, String title,
+      String message, String link) {}
 }

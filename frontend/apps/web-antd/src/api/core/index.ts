@@ -4,6 +4,8 @@ export * from './forms';
 export * from './knowledge';
 export * from './logs';
 export * from './menu';
+export * from './notifications';
 export * from './rbac';
 export * from './organization';
+export * from './code-snippets';
 export * from './user';

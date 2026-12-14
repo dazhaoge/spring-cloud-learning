@@ -26,6 +26,7 @@
     "#/*": "./src/*"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
     "@vben-core/typings": "workspace:*",
     "@vben/access": "workspace:*",
     "@vben/common-ui": "workspace:*",
@@ -44,6 +45,8 @@
     "@vueuse/core": "catalog:",
     "ant-design-vue": "catalog:",
     "dayjs": "catalog:",
+    "monaco-editor": "^0.56.0",
+    "monaco-editor-vue": "^2.0.0",
     "pinia": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:"

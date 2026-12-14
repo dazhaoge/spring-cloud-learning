@@ -1,11 +1,8 @@
 package com.learning.cloud.controller;
 
 import com.learning.cloud.dto.UpdateUserProfileDto;
-import com.learning.cloud.api.PageResult;
-import com.learning.cloud.api.PageQuery;
 import com.learning.cloud.service.RbacService;
 import com.learning.cloud.service.UserProfileService;
-import com.learning.cloud.vo.UserListItemVo;
 import com.learning.cloud.vo.UserProfileVo;
 import jakarta.validation.Valid;
 
@@ -46,13 +43,6 @@ public class UserController {
         this.profiles = profiles;
         this.rbac = rbac;
         this.uploadDir = Path.of(uploadDir).toAbsolutePath().normalize().resolve("avatars");
-    }
-
-    @GetMapping
-    @PreAuthorize("hasAuthority('user:list')")
-    public PageResult<UserListItemVo> list(@RequestParam(defaultValue = "1") int page,
-                                       @RequestParam(defaultValue = "10") int size) {
-        return profiles.pageUsers(PageQuery.of(page, size));
     }
 
     @GetMapping("/me")

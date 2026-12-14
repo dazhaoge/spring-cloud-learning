@@ -409,7 +409,7 @@ if (preferences.shortcutKeys.enable) {
           class="mx-1 flex cursor-pointer items-center rounded-sm py-1 leading-8"
           @click="menu.handler"
         >
-          <VbenIconButton class="mr-2" @click="menu.handler">
+          <VbenIconButton class="mr-2" @click.stop="menu.handler">
             <VbenIcon :icon="menu.icon" class="size-4" />
           </VbenIconButton>
           {{ menu.text }}

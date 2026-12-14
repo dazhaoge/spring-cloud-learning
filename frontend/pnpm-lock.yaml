@@ -54,9 +54,6 @@ catalogs:
     '@manypkg/get-packages':
       specifier: ^3.1.0
       version: 3.1.0
-    '@nolebase/vitepress-plugin-git-changelog':
-      specifier: ^2.21.1
-      version: 2.21.1
     '@pnpm/workspace.read-manifest':
       specifier: ^1000.3.1
       version: 1000.3.1
@@ -141,9 +138,6 @@ catalogs:
     '@typescript-eslint/parser':
       specifier: ^8.72.0
       version: 8.72.0
-    '@vite-pwa/vitepress':
-      specifier: ^1.1.0
-      version: 1.1.0
     '@vitejs/plugin-vue':
       specifier: ^6.0.10
       version: 6.0.10
@@ -171,9 +165,6 @@ catalogs:
     ant-design-vue:
       specifier: ^4.2.6
       version: 4.2.6
-    antdv-next:
-      specifier: ^1.4.5
-      version: 1.5.2
     archiver:
       specifier: ^8.0.0
       version: 8.0.0
@@ -297,9 +288,6 @@ catalogs:
     lodash.clonedeep:
       specifier: ^4.5.0
       version: 4.5.0
-    medium-zoom:
-      specifier: ^1.1.0
-      version: 1.1.0
     nitropack:
       specifier: ^2.13.4
       version: 2.13.4
@@ -435,12 +423,6 @@ catalogs:
     vite-plugin-vue-devtools:
       specifier: ^8.1.5
       version: 8.2.1
-    vitepress:
-      specifier: ^2.0.0-alpha.18
-      version: 2.0.0-alpha.19
-    vitepress-plugin-group-icons:
-      specifier: ^1.7.5
-      version: 1.7.6
     vitest:
       specifier: ^4.1.11
       version: 4.1.11
@@ -601,6 +583,9 @@ importers:
 
   apps/web-antd:
     dependencies:
+      '@amap/amap-jsapi-loader':
+        specifier: ^1.0.1
+        version: 1.0.1
       '@vben-core/typings':
         specifier: workspace:*
         version: link:../../packages/@core/base/typings
@@ -655,6 +640,12 @@ importers:
       dayjs:
         specifier: 'catalog:'
         version: 1.11.23
+      monaco-editor:
+        specifier: ^0.56.0
+        version: 0.56.0
+      monaco-editor-vue:
+        specifier: ^2.0.0
+        version: 2.0.0(monaco-editor@0.56.0)(vue@3.5.41(typescript@6.0.3))
       pinia:
         specifier: ^4.0.2
         version: 4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.41(typescript@6.0.3))
@@ -1720,6 +1711,9 @@ importers:
         version: 0.3.24
 
 packages:
+
+  '@amap/amap-jsapi-loader@1.0.1':
+    resolution: {integrity: sha512-nPyLKt7Ow/ThHLkSvn2etQlUzqxmTVgK7bIgwdBRTg2HK5668oN7xVxkaiRe3YZEzGzfV2XgH5Jmu2T73ljejw==}
 
   '@ant-design/colors@6.0.0':
     resolution: {integrity: sha512-qAZRvPzfdWHtfameEGP2Qvuf838NhergR35o+EuVyB5XvSA98xod5r4utvi4TJ3ywmevm290g9nsCG5MryrdWQ==}
@@ -6953,6 +6947,9 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
+  dompurify@3.4.8:
+    resolution: {integrity: sha512-yb1cEmaOum7wFvOCSQxyfgVlv5D47Rc30iZWoMpbDIWTnJ6grDDQyu2KFJzB2k7u0pMuJcQ1zphH//fFnw2tjQ==}
+
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
@@ -8440,6 +8437,11 @@ packages:
   mark.js@8.11.1:
     resolution: {integrity: sha512-1I+1qpDt4idfgLQG+BNWmrqku+7/2bi5nLf4YwF8y8zXvmfiTBY3PV3ZibfrjBueCByROpuBjLLFCajqkgYoLQ==}
 
+  marked@14.0.0:
+    resolution: {integrity: sha512-uIj4+faQ+MgHgwUW1l2PsPglZLOLOT1uErt06dAPtx2kjteLAkbsd/0FiYg/MGS+i7ZKLb7w2WClxHkzOOuryQ==}
+    engines: {node: '>= 18'}
+    hasBin: true
+
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
@@ -8554,6 +8556,16 @@ packages:
   modern-tar@0.7.7:
     resolution: {integrity: sha512-t9VmxaqrmANnEOBhpSDI6HD192Ge48k8vmWqQQL7hSFEqHEYwZbbsu49+aKLWZeRvFs3j1pMhXOqqF4kPlvjkQ==}
     engines: {node: '>=18.0.0'}
+
+  monaco-editor-vue@2.0.0:
+    resolution: {integrity: sha512-GQEWOm9kXQ7cJZJW+ms4oA8Q1GxQJgniEDH7ZCNwoKyjpN53kG3bMu7VxRrNFuVAku8EFiIgVgFvcZ/uW4UZLw==}
+    engines: {node: '>=18.18.0'}
+    peerDependencies:
+      monaco-editor: ^0.56.0
+      vue: 3.5.41
+
+  monaco-editor@0.56.0:
+    resolution: {integrity: sha512-sXboRm3BeBeLm938eaiyLMe0OxzfXIlZvbv4ir/jVgQy1zDhWjgmny0WoN45fuDKhCCQsYMbBJrv/A6jd8aCUg==}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -10944,6 +10956,8 @@ packages:
     hasBin: true
 
 snapshots:
+
+  '@amap/amap-jsapi-loader@1.0.1': {}
 
   '@ant-design/colors@6.0.0':
     dependencies:
@@ -15966,6 +15980,10 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
+  dompurify@3.4.8:
+    optionalDependencies:
+      '@types/trusted-types': 2.0.7
+
   domutils@3.2.2:
     dependencies:
       dom-serializer: 2.0.0
@@ -17624,6 +17642,8 @@ snapshots:
 
   mark.js@8.11.1: {}
 
+  marked@14.0.0: {}
+
   math-intrinsics@1.1.0: {}
 
   mathml-tag-names@4.0.0: {}
@@ -17725,6 +17745,16 @@ snapshots:
       ufo: 1.6.4
 
   modern-tar@0.7.7: {}
+
+  monaco-editor-vue@2.0.0(monaco-editor@0.56.0)(vue@3.5.41(typescript@6.0.3)):
+    dependencies:
+      monaco-editor: 0.56.0
+      vue: 3.5.41(typescript@6.0.3)
+
+  monaco-editor@0.56.0:
+    dependencies:
+      dompurify: 3.4.8
+      marked: 14.0.0
 
   mri@1.2.0: {}
 

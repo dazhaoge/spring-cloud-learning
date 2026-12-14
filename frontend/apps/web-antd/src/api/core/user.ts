@@ -14,23 +14,11 @@ export interface LearningUser {
   departmentName: string | null;
 }
 
-export interface UserPage {
-  items: LearningUser[];
-  total: number;
-  page: number;
-  size: number;
-  totalPages: number;
-}
-
 /**
  * 获取用户信息
  */
 export async function getUserInfoApi() {
   return requestClient.get<UserInfo>('/user/info');
-}
-
-export async function getUsersApi(page = 1, size = 10) {
-  return requestClient.get<UserPage>('/users', { params: { page, size } });
 }
 
 export async function getMyProfileApi() {

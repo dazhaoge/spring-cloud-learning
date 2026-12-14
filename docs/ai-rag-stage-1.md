@@ -74,14 +74,14 @@ Get-Content -Raw backend/ai-service/src/main/resources/schema.sql | docker exec 
 4. `backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java`：数据归属、分支、Dify 流、停止/续写。
 5. `backend/ai-service/src/main/java/com/learning/cloud/mapper/` 和 `entity/`：MyBatis-Plus 表映射。
 6. `backend/knowledge-service/src/main/java/com/learning/cloud/service/DifyKnowledgeClient.java`：服务端 API Key 与 Dify Knowledge API。数据集下拉仅由环境变量白名单生成；受限 Knowledge API Key 可直接读取授权数据集，但全局 `GET /datasets` 可能返回 403，因此服务不依赖该接口。
-7. `frontend/apps/web-antd/src/views/ai/chat.vue`：对话交互；`src/api/core/ai.ts`：浏览器的 SSE 解析。
+7. `frontend/apps/web-antd/src/views/examples/ai/chat.vue`：对话交互；`src/api/core/ai.ts`：浏览器的 SSE 解析。
 
 ## 本阶段验收
 
 ```powershell
 docker compose --env-file backend/.env config --quiet
 cd backend; mvn -B -pl ai-service,knowledge-service -am package -DskipTests
-cd ../frontend; pnpm exec oxlint apps/web-antd/src/api/core/ai.ts apps/web-antd/src/api/core/knowledge.ts apps/web-antd/src/views/ai/chat.vue apps/web-antd/src/views/ai/knowledge.vue
+cd ../frontend; pnpm exec oxlint apps/web-antd/src/api/core/ai.ts apps/web-antd/src/api/core/knowledge.ts apps/web-antd/src/views/examples/ai/chat.vue apps/web-antd/src/views/examples/ai/knowledge.vue
 pnpm --filter @vben/web-antd typecheck
 ```
 

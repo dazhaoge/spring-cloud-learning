@@ -1,0 +1,56 @@
+server:
+  port: ${SERVER_PORT:8086}
+learning:
+  services:
+    shared-rbac:
+      enabled: true
+app:
+  jwt:
+    secret: ${APP_JWT_SECRET:local-learning-only-change-this-secret}
+  internal-token: ${APP_INTERNAL_TOKEN:local-internal-token}
+  websocket:
+    allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5666,http://127.0.0.1:5666,http://localhost:3000}
+spring:
+  application:
+    name: websocket-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/learning_notifications?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${SPRING_DATASOURCE_USERNAME:learning}
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_PASSWORD:learning_pass}}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:learning}
+    password: ${RABBITMQ_PASSWORD:learning_pass}
+    listener.simple:
+      default-requeue-rejected: false
+      retry:
+        enabled: true
+        max-attempts: 5
+        initial-interval: 1000ms
+        multiplier: 2
+        max-interval: 10000ms
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:localhost:8848}
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:./backend/.env[.properties]
+      - optional:nacos:websocket-service.yaml
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+management.endpoints.web.exposure.include: health,info

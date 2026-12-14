@@ -198,6 +198,40 @@ services:
         condition: service_started
       knowledge-service:
         condition: service_started
+      websocket-service:
+        condition: service_started
+    restart: unless-stopped
+  websocket-service:
+    profiles: ["backend"]
+    build:
+      context: ./backend
+      dockerfile: websocket-service/Dockerfile
+    container_name: spring-learning-websocket
+    environment:
+      SERVER_PORT: 8086
+      NACOS_ADDR: nacos:8848
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/learning_notifications?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+      SPRING_DATASOURCE_USERNAME: learning
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-learning_pass}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-local-learning-only-change-this-secret}
+      APP_INTERNAL_TOKEN: ${APP_INTERNAL_TOKEN:-local-internal-token}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: learning
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-learning_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      mysql:
+        condition: service_healthy
+      nacos:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      account-service:
+        condition: service_started
     restart: unless-stopped
   frontend:
     profiles: ["frontend"]

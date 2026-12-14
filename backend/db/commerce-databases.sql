@@ -5,6 +5,7 @@ CREATE DATABASE IF NOT EXISTS learning_inventory CHARACTER SET utf8mb4 COLLATE u
 CREATE DATABASE IF NOT EXISTS learning_cart CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE DATABASE IF NOT EXISTS learning_order CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE DATABASE IF NOT EXISTS learning_payment CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS learning_notifications CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 
 CREATE USER IF NOT EXISTS 'learning'@'%' IDENTIFIED BY 'learning_pass';
 GRANT ALL PRIVILEGES ON learning_product.* TO 'learning'@'%';
@@ -12,4 +13,5 @@ GRANT ALL PRIVILEGES ON learning_inventory.* TO 'learning'@'%';
 GRANT ALL PRIVILEGES ON learning_cart.* TO 'learning'@'%';
 GRANT ALL PRIVILEGES ON learning_order.* TO 'learning'@'%';
 GRANT ALL PRIVILEGES ON learning_payment.* TO 'learning'@'%';
+GRANT ALL PRIVILEGES ON learning_notifications.* TO 'learning'@'%';
 FLUSH PRIVILEGES;

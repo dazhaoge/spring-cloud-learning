@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -111,6 +112,7 @@ public class OrderWorkflowService {
     if (mapper.transition(orderNo, "PENDING_PAYMENT", "CANCELLED", order.getPaymentDeadline()) == 1) {
       mapper.insertHistory(orderNo, "PENDING_PAYMENT", "CANCELLED", "超过付款期限自动取消");
       mapper.releaseActiveCheckout(order.getUsername(), orderNo);
+      writeNotification(order, "CANCELLED", "超过付款期限自动取消");
       writeAction("inventory.release.v1", orderNo, "order-release:" + orderNo);
     }
   }
@@ -124,6 +126,7 @@ public class OrderWorkflowService {
     }
     mapper.insertHistory(orderNo, "PENDING_PAYMENT", "CANCELLED", "用户主动取消");
     mapper.releaseActiveCheckout(username, orderNo);
+    writeNotification(order, "CANCELLED", "订单已由用户取消");
     writeAction("inventory.release.v1", orderNo, "order-release:" + orderNo);
   }
 
@@ -137,9 +140,28 @@ public class OrderWorkflowService {
     String previous = order.getStatus();
     if (mapper.transition(order.getOrderNo(), previous, target, deadline) == 1) {
       mapper.insertHistory(order.getOrderNo(), previous, target, reason);
+      writeNotification(order, target, reason);
       if ("PAID".equals(target) || "CANCELLED".equals(target) || "REJECTED".equals(target)) {
         mapper.releaseActiveCheckout(order.getUsername(), order.getOrderNo());
       }
+    }
+  }
+
+  private void writeNotification(CommerceOrder order, String status, String reason) {
+    try {
+      String title = switch (status) {
+        case "PENDING_PAYMENT" -> "订单待付款";
+        case "PAID" -> "支付成功";
+        case "CANCELLED" -> "订单已取消";
+        case "REJECTED" -> "下单失败";
+        default -> "订单状态更新";
+      };
+      String eventId = "notification:" + UUID.randomUUID();
+      var event = new OrderCommands.NotificationPush(eventId, order.getUsername(), title,
+          reason + "（订单号：" + order.getOrderNo() + "）", "/examples/commerce");
+      mapper.insertOutbox(eventId, "notification.push.v1", order.getOrderNo(), json.writeValueAsString(event));
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("无法生成订单状态通知", exception);
     }
   }
 

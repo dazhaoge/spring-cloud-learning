@@ -32,6 +32,7 @@ public class OrderOutboxRelay {
           case "inventory.commit.v1", "inventory.release.v1" -> json.readValue(record.payload(), OrderCommands.OrderAction.class);
           case "cart.clear.v2" -> json.readValue(record.payload(), OrderCommands.CartClear.class);
           case "payment.requested.v1" -> json.readValue(record.payload(), OrderCommands.PaymentRequest.class);
+          case "notification.push.v1" -> json.readValue(record.payload(), OrderCommands.NotificationPush.class);
           default -> throw new IllegalArgumentException("未知订单 Outbox 事件：" + record.eventType());
         };
         CorrelationData correlation = new CorrelationData(record.eventId());

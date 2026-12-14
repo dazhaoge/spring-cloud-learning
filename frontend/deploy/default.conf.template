@@ -43,6 +43,16 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
   }
 
+  # WebSocket 实时通知需要 HTTP/1.1 Upgrade，连接由 Gateway 转发到 websocket-service。
+  location /ws/ {
+    proxy_pass http://${API_UPSTREAM};
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+  }
+
   # 支持 history 路由回退；当前 hash 路由也可正常访问。
   location / {
     try_files $uri $uri/ /index.html;

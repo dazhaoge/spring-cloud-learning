@@ -209,7 +209,7 @@ ALTER TABLE ai_chat_message ADD COLUMN sources_json JSON NULL;
 5. `backend/knowledge-service/src/main/java/com/learning/cloud/service/KnowledgeMaintenanceService.java`：授权微博增量、索引状态同步、90 天清理。
 6. `backend/ai-service/src/main/java/com/learning/cloud/service/RagContextService.java`：Dify retrieve → Tavily fallback。
 7. `backend/ai-service/src/main/java/com/learning/cloud/service/AiChatService.java`：上下文窗口、SSE、持久化和分支。
-8. `frontend/apps/web-antd/src/views/ai/knowledge.vue`：上传、网页/微博导入、任务列表和配置说明。
+8. `frontend/apps/web-antd/src/views/examples/ai/knowledge.vue`：上传、网页/微博导入、任务列表和配置说明。
 
 ## 已验证/待配置
 
